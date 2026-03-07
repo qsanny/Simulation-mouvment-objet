@@ -1,0 +1,1708 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulation Cinématique 2D</title>
+  <script src="https://cdn.jsdelivr.net/npm/konva@9/konva.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
+  <style>
+    /* ─── Reset & Base ─────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:       #0d1117;
+      --panel:    #161b22;
+      --border:   #30363d;
+      --accent:   #58a6ff;
+      --accent2:  #3fb950;
+      --danger:   #f85149;
+      --warn:     #d29922;
+      --text:     #e6edf3;
+      --text-muted: #8b949e;
+      --radius:   8px;
+      --tool-w:   220px;
+      --prop-w:   260px;
+      --tl-h:     80px;
+    }
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ─── Header ───────────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 10px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    header h1 {
+      font-size: 16px;
+      font-weight: 700;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      letter-spacing: 0.5px;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 2px 10px;
+      border-radius: 20px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      border: 1.5px solid transparent;
+    }
+    .badge-edit  { background: #1f3c6e; color: var(--accent); border-color: var(--accent); }
+    .badge-sim   { background: #1a3d2b; color: var(--accent2); border-color: var(--accent2); }
+
+    .header-spacer { flex: 1; }
+    .btn {
+      padding: 6px 16px;
+      border-radius: var(--radius);
+      border: none;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all .15s ease;
+    }
+    .btn:disabled { opacity: .4; cursor: default; }
+    .btn-mode  { background: linear-gradient(135deg, var(--accent), #1a7fd4); color: #fff; }
+    .btn-mode:hover:not(:disabled)  { filter: brightness(1.15); transform: translateY(-1px); }
+    .btn-play  { background: linear-gradient(135deg, var(--accent2), #2a8040); color: #fff; }
+    .btn-play:hover:not(:disabled)  { filter: brightness(1.15); transform: translateY(-1px); }
+    .btn-stop  { background: linear-gradient(135deg, var(--danger), #c0392b); color: #fff; }
+    .btn-stop:hover:not(:disabled)  { filter: brightness(1.15); transform: translateY(-1px); }
+    .btn-clear { background: var(--border); color: var(--text); }
+    .btn-clear:hover:not(:disabled) { background: #484f58; }
+    .btn-export { background: linear-gradient(135deg, #6e40c9, #4b2ea0); color: #fff; }
+    .btn-export:hover:not(:disabled) { filter: brightness(1.15); transform: translateY(-1px); }
+    .btn-import { background: linear-gradient(135deg, #d29922, #9a6e1a); color: #fff; }
+    .btn-import:hover:not(:disabled) { filter: brightness(1.15); transform: translateY(-1px); }
+
+    /* ─── Main layout ──────────────────────────────────────── */
+    .workspace {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ─── Toolbox ──────────────────────────────────────────── */
+    aside.toolbox {
+      width: var(--tool-w);
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      flex-shrink: 0;
+      overflow-y: auto;
+      padding: 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .section-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      padding: 0 2px 4px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 4px;
+    }
+    .tool-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .tool-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 10px 6px;
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--bg);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 500;
+      transition: all .15s;
+    }
+    .tool-btn svg { width: 22px; height: 22px; }
+    .tool-btn:hover,
+    .tool-btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: #1f3c6e33;
+    }
+    .tool-btn.active { box-shadow: 0 0 0 2px #58a6ff44; }
+
+    /* Polygon status */
+    #poly-info {
+      font-size: 11px;
+      color: var(--warn);
+      text-align: center;
+      min-height: 16px;
+    }
+
+    /* ─── Canvas area ──────────────────────────────────────── */
+    .canvas-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      background: #090c10;
+    }
+    #konva-container { width: 100%; height: 100%; cursor: default; }
+    #konva-container.panning { cursor: grabbing !important; }
+    #konva-container.pan-ready { cursor: grab !important; }
+
+    /* ─── Infinite canvas HUD ──────────────────────────────── */
+    .canvas-hud {
+      position: absolute;
+      bottom: 12px; right: 12px;
+      display: flex; align-items: center; gap: 8px;
+      z-index: 5; pointer-events: none;
+    }
+    .hud-item {
+      pointer-events: auto;
+      background: #161b22cc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      backdrop-filter: blur(4px);
+      display: flex; align-items: center; gap: 6px;
+      user-select: none;
+    }
+    .hud-btn {
+      pointer-events: auto;
+      background: #161b22cc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+      transition: all .15s;
+    }
+    .hud-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .coords-display {
+      font-family: monospace;
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    /* ─── Properties panel ─────────────────────────────────── */
+    aside.props {
+      width: var(--prop-w);
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      flex-shrink: 0;
+      overflow-y: auto;
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .prop-empty {
+      color: var(--text-muted);
+      font-size: 12px;
+      text-align: center;
+      margin-top: 20px;
+    }
+    .prop-group { display: flex; flex-direction: column; gap: 8px; }
+    .prop-row { display: flex; flex-direction: column; gap: 4px; }
+    .prop-row label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .prop-row input[type="text"],
+    .prop-row input[type="number"],
+    .prop-row select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+      padding: 5px 8px;
+      font-size: 12px;
+      width: 100%;
+      outline: none;
+      transition: border-color .15s;
+    }
+    .prop-row input:focus { border-color: var(--accent); }
+    .prop-row input[type="color"] {
+      width: 100%;
+      height: 32px;
+      padding: 2px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      background: var(--bg);
+    }
+    .prop-id {
+      font-size: 10px;
+      color: var(--text-muted);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 3px 7px;
+      font-family: monospace;
+    }
+    .fn-hint {
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      line-height: 1.4;
+    }
+
+    /* ─── Timeline ─────────────────────────────────────────── */
+    footer.timeline {
+      height: var(--tl-h);
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 0 20px;
+    }
+    .tl-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: .5px;
+      white-space: nowrap;
+    }
+    .tl-t-value {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--accent);
+      min-width: 52px;
+      font-family: monospace;
+    }
+    #slider-t {
+      flex: 1;
+      accent-color: var(--accent);
+      height: 4px;
+      cursor: pointer;
+    }
+    .tl-speed { display: flex; align-items: center; gap: 6px; }
+    .tl-speed label { font-size: 11px; color: var(--text-muted); }
+    .tl-speed select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+      padding: 3px 6px;
+      font-size: 12px;
+    }
+
+    /* ─── Scrollbar styling ────────────────────────────────── */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ─── Overlay message ──────────────────────────────────── */
+    .sim-overlay {
+      position: absolute;
+      top: 12px; left: 50%; transform: translateX(-50%);
+      background: #1a3d2bdd;
+      border: 1px solid var(--accent2);
+      color: var(--accent2);
+      border-radius: 20px;
+      padding: 5px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      pointer-events: none;
+      display: none;
+    }
+    .sim-overlay.show { display: block; }
+
+    /* Error toast */
+    #toast {
+      position: fixed;
+      bottom: 90px; left: 50%; transform: translateX(-50%);
+      background: #3d1c1c;
+      border: 1px solid var(--danger);
+      color: var(--danger);
+      border-radius: 8px;
+      padding: 8px 18px;
+      font-size: 12px;
+      display: none;
+      z-index: 999;
+    }
+    #toast.show { display: block; }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════════════ HEADER ═══════════════════ -->
+<header>
+  <h1>⚙ SimKinema 2D</h1>
+  <span id="mode-badge" class="badge badge-edit">MODE ÉDITION</span>
+  <div class="header-spacer"></div>
+  <button id="btn-import-cfg" class="btn btn-import" title="Charger une simulation depuis un fichier JSON">📂 Charger</button>
+  <button id="btn-export-cfg" class="btn btn-export" title="Télécharger la configuration de la simulation">💾 Sauvegarder</button>
+  <button id="btn-clear"  class="btn btn-clear">🗑 Effacer tout</button>
+  <button id="btn-play"   class="btn btn-play"  disabled>▶ Jouer</button>
+  <button id="btn-stop"   class="btn btn-stop"  disabled>■ Arrêter</button>
+  <button id="btn-mode"   class="btn btn-mode">⇄ Mode Simulation</button>
+  <!-- hidden file input for import -->
+  <input type="file" id="file-import" accept=".json,application/json" style="display:none">
+</header>
+
+<!-- ═══════════════════ WORKSPACE ═══════════════════ -->
+<div class="workspace">
+
+  <!-- TOOLBOX -->
+  <aside class="toolbox" id="toolbox">
+    <div>
+      <div class="section-title">Outils de dessin</div>
+      <div class="tool-grid">
+        <button class="tool-btn" id="tool-select" title="Sélectionner / déplacer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M5 3l14 9-7 1-4 7z"/>
+          </svg>
+          Sélection
+        </button>
+        <button class="tool-btn" id="tool-rect" title="Rectangle (axe linéaire)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="7" width="18" height="10" rx="1"/>
+          </svg>
+          Rectangle
+        </button>
+        <button class="tool-btn" id="tool-poly" title="Polygone libre">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12,3 20,9 17,19 7,19 4,9"/>
+          </svg>
+          Polygone
+        </button>
+        <button class="tool-btn" id="tool-circle" title="Cercle (cliquer-glisser)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"/>
+          </svg>
+          Cercle
+        </button>
+        <button class="tool-btn" id="tool-pivot" title="Définir un pivot rouge sur l'objet sélectionné">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="6"/>
+            <line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/>
+            <line x1="18" y1="12" x2="22" y2="12"/>
+          </svg>
+          Pivot
+        </button>
+      </div>
+    </div>
+    <div id="poly-info"></div>
+    <div>
+      <div class="section-title">Type d'axe</div>
+      <div class="prop-row">
+        <label>Axe actuel sélectionné</label>
+        <select id="sel-axis-type">
+          <option value="linear">Linéaire (Translation)</option>
+          <option value="rotation">Rotation</option>
+          <option value="linear-x">Linéaire X</option>
+          <option value="linear-y">Linéaire Y</option>
+        </select>
+      </div>
+    </div>
+    <div>
+      <div class="section-title">Info</div>
+      <div style="font-size:11px;color:var(--text-muted);line-height:1.6">
+        <b style="color:var(--text)">Fonctions disponibles :</b><br>
+        sin(t), cos(t), tan(t), abs(t), sqrt(t), t^2, t*2, pi, e<br><br>
+        <b style="color:var(--text)">Exemple :</b><br>
+        <code style="color:var(--accent)">50 * sin(t)</code><br>
+        <code style="color:var(--accent)">30 * cos(2*t)</code><br>
+        <code style="color:var(--accent)">t * 5 % 200</code>
+      </div>
+    </div>
+  </aside>
+
+  <!-- CANVAS -->
+  <div class="canvas-wrap" id="canvas-wrap">
+    <div id="konva-container"></div>
+    <div class="sim-overlay" id="sim-overlay">▶ SIMULATION EN COURS</div>
+    <!-- Camera HUD -->
+    <div class="canvas-hud">
+      <div class="hud-item coords-display" id="hud-coords">x:0 y:0</div>
+      <div class="hud-item">
+        <button class="hud-btn" id="hud-zoom-out" title="Zoom arrière (Ctrl+Scroll)">−</button>
+        <span id="hud-zoom-pct" style="min-width:38px;text-align:center">100%</span>
+        <button class="hud-btn" id="hud-zoom-in"  title="Zoom avant (Ctrl+Scroll)">+</button>
+      </div>
+      <button class="hud-btn" id="hud-reset" title="Réinitialiser la vue (touche H)">⌂ Reset</button>
+    </div>
+  </div>
+
+  <!-- PROPERTIES PANEL -->
+  <aside class="props" id="props-panel">
+    <div class="section-title">Propriétés</div>
+    <div class="prop-empty" id="prop-empty">Sélectionnez un objet pour modifier ses propriétés.</div>
+    <div id="prop-fields" style="display:none" class="prop-group">
+      <div class="prop-row">
+        <label>ID Objet</label>
+        <div class="prop-id" id="prop-id"></div>
+      </div>
+      <div class="prop-row">
+        <label>Nom</label>
+        <input type="text" id="prop-name" placeholder="Axe 1"/>
+      </div>
+      <div class="prop-row">
+        <label>Couleur de remplissage</label>
+        <input type="color" id="prop-fill" value="#1a4e8c"/>
+      </div>
+      <div class="prop-row">
+        <label>Couleur de contour</label>
+        <input type="color" id="prop-stroke" value="#58a6ff"/>
+      </div>
+      <div class="prop-row" id="pr-width">
+        <label>Largeur (px)</label>
+        <input type="number" id="prop-width" min="10" max="800"/>
+      </div>
+      <div class="prop-row" id="pr-height">
+        <label>Hauteur (px)</label>
+        <input type="number" id="prop-height" min="10" max="800"/>
+      </div>
+      <div class="prop-row" id="pr-radius">
+        <label>Rayon (px)</label>
+        <input type="number" id="prop-radius" min="5" max="600"/>
+      </div>
+      <div class="prop-row">
+        <label>Type d'axe</label>
+        <select id="prop-axis">
+          <option value="linear">Linéaire (Translation)</option>
+          <option value="rotation">Rotation</option>
+          <option value="linear-x">Linéaire X</option>
+          <option value="linear-y">Linéaire Y</option>
+        </select>
+      </div>
+      <div class="prop-row">
+        <label>Fonction f(t)</label>
+        <input type="text" id="prop-fn" placeholder="50 * sin(t)"/>
+        <div class="fn-hint">
+          Valeur retournée = déplacement (px) ou angle (rad).<br>
+          Variables : <code>t</code> = temps courant
+        </div>
+      </div>
+      <div class="prop-row">
+        <label>Position pivot X</label>
+        <input type="number" id="prop-px" placeholder="auto"/>
+      </div>
+      <div class="prop-row">
+        <label>Position pivot Y</label>
+        <input type="number" id="prop-py" placeholder="auto"/>
+      </div>
+      <div style="margin-top:4px">
+        <button class="btn btn-clear" style="width:100%" id="btn-delete-obj">🗑 Supprimer l'objet</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- ═══════════════════ TIMELINE ═══════════════════ -->
+<footer class="timeline">
+  <span class="tl-label">t =</span>
+  <span class="tl-t-value" id="t-display">0.000</span>
+  <input type="range" id="slider-t" min="0" max="100" step="0.01" value="0"/>
+  <div class="tl-speed">
+    <label>Vitesse :</label>
+    <select id="sel-speed">
+      <option value="0.5">×0.5</option>
+      <option value="1" selected>×1</option>
+      <option value="2">×2</option>
+      <option value="5">×5</option>
+    </select>
+  </div>
+</footer>
+
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  CONSTANTS & STATE
+// ═══════════════════════════════════════════════════════
+const PIVOT_RADIUS = 6;
+const PIVOT_STROKE = '#ff4444';
+const PIVOT_FILL   = '#ff000055';
+
+const state = {
+  mode: 'edit',        // 'edit' | 'sim'
+  tool: 'select',      // 'select' | 'rect' | 'poly' | 'circle' | 'pivot'
+  objects: [],         // array of object descriptors
+  selectedId: null,
+  polyPoints: [],      // temp points while drawing polygon
+  polyLine: null,      // Konva.Line preview
+  isDrawingRect: false,
+  rectStart: { x: 0, y: 0 },
+  rectPreview: null,
+  isDrawingCircle: false,
+  circleStart: { x: 0, y: 0 },
+  circlePreview: null,
+  // Simulation
+  t: 0,
+  playing: false,
+  lastTime: null,
+  animId: null,
+  speed: 1,
+};
+
+// ─── DOM refs needed early (before camera event listeners) ─
+const wrap = document.getElementById('canvas-wrap');
+const container = document.getElementById('konva-container');
+
+// ─── Camera (infinite canvas) ─────────────────────────────
+const cam = { x: 0, y: 0, scale: 1 };
+const MIN_SCALE = 0.05, MAX_SCALE = 20;
+
+function applyCamera() {
+  mainLayer.x(cam.x); mainLayer.y(cam.y);
+  mainLayer.scaleX(cam.scale); mainLayer.scaleY(cam.scale);
+  uiLayer.x(cam.x);   uiLayer.y(cam.y);
+  uiLayer.scaleX(cam.scale);   uiLayer.scaleY(cam.scale);
+  // Scale down pivot markers & transformer so they stay the same screen size
+  const inv = 1 / cam.scale;
+  uiLayer.find('Circle').forEach(c => {
+    if (c.getAttr('_pivotMarker')) { c.radius(PIVOT_RADIUS * inv); c.strokeWidth(2 * inv); }
+  });
+  uiLayer.find('Line').forEach(l => {
+    if (l.getAttr('_pivotLine')) l.strokeWidth(1.5 * inv);
+  });
+  transformer.anchorSize(8 * inv);
+  transformer.borderStrokeWidth(1.5 * inv);
+  mainLayer.batchDraw(); uiLayer.batchDraw();
+  document.getElementById('hud-zoom-pct').textContent = Math.round(cam.scale * 100) + '%';
+  // Update dynamic grid background
+  updateGrid();
+}
+
+function updateGrid() {
+  const base = 30 * cam.scale;
+  // Keep grid visible regardless of zoom
+  let step = base;
+  while (step < 15) step *= 2;
+  while (step > 80) step /= 2;
+  const ox = ((cam.x % step) + step) % step;
+  const oy = ((cam.y % step) + step) % step;
+  wrap.style.backgroundImage =
+    `linear-gradient(rgba(48,54,61,.35) 1px, transparent 1px),` +
+    `linear-gradient(90deg, rgba(48,54,61,.35) 1px, transparent 1px)`;
+  wrap.style.backgroundSize = `${step}px ${step}px`;
+  wrap.style.backgroundPosition = `${ox}px ${oy}px`;
+}
+
+function resetCamera() {
+  cam.x = 0; cam.y = 0; cam.scale = 1;
+  applyCamera();
+}
+
+// Screen position → world position
+function getWorldPos() {
+  const p = stage.getPointerPosition();
+  if (!p) return { x: 0, y: 0 };
+  return { x: (p.x - cam.x) / cam.scale, y: (p.y - cam.y) / cam.scale };
+}
+
+// ─── Pan state ───────────────────────────────────────────
+const pan = { active: false, lastX: 0, lastY: 0, trigger: null };
+let spaceHeld = false;
+
+function startPan(e) {
+  pan.active = true;
+  pan.lastX = e.clientX ?? e.touches?.[0]?.clientX ?? 0;
+  pan.lastY = e.clientY ?? e.touches?.[0]?.clientY ?? 0;
+  document.getElementById('konva-container').classList.add('panning');
+}
+function movePan(e) {
+  if (!pan.active) return;
+  const cx = e.clientX ?? e.touches?.[0]?.clientX ?? pan.lastX;
+  const cy = e.clientY ?? e.touches?.[0]?.clientY ?? pan.lastY;
+  cam.x += cx - pan.lastX;
+  cam.y += cy - pan.lastY;
+  pan.lastX = cx; pan.lastY = cy;
+  applyCamera();
+}
+function endPan() {
+  pan.active = false;
+  const el = document.getElementById('konva-container');
+  el.classList.remove('panning');
+  if (spaceHeld) el.classList.add('pan-ready');
+}
+
+// Middle mouse → drag pan
+wrap.addEventListener('mousedown', (e) => {
+  if (e.button === 1) { e.preventDefault(); startPan(e); }
+  if (e.button === 0 && spaceHeld) startPan(e);
+});
+window.addEventListener('mousemove', (e) => { movePan(e); updateCoords(e); });
+window.addEventListener('mouseup',   (e) => { if (pan.active) endPan(); });
+
+function updateCoords(e) {
+  const rect = wrap.getBoundingClientRect();
+  const sx = e.clientX - rect.left - cam.x;
+  const sy = e.clientY - rect.top  - cam.y;
+  const wx = Math.round(sx / cam.scale);
+  const wy = Math.round(sy / cam.scale);
+  document.getElementById('hud-coords').textContent = `x:${wx}  y:${wy}`;
+}
+
+// ─── Zoom (Ctrl+Wheel or plain Wheel) ────────────────────
+wrap.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const zoomIn  = e.deltaY < 0;
+  const factor  = zoomIn ? 1.1 : 1 / 1.1;
+  const pointer = stage.getPointerPosition() ?? { x: wrap.clientWidth / 2, y: wrap.clientHeight / 2 };
+  const newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, cam.scale * factor));
+  cam.x = pointer.x - (pointer.x - cam.x) * (newScale / cam.scale);
+  cam.y = pointer.y - (pointer.y - cam.y) * (newScale / cam.scale);
+  cam.scale = newScale;
+  applyCamera();
+}, { passive: false });
+
+// ─── HUD buttons ─────────────────────────────────────────
+document.getElementById('hud-zoom-in').addEventListener('click',  () => {
+  const cx = wrap.clientWidth / 2, cy = wrap.clientHeight / 2;
+  const ns = Math.min(MAX_SCALE, cam.scale * 1.25);
+  cam.x = cx - (cx - cam.x) * (ns / cam.scale);
+  cam.y = cy - (cy - cam.y) * (ns / cam.scale);
+  cam.scale = ns; applyCamera();
+});
+document.getElementById('hud-zoom-out').addEventListener('click', () => {
+  const cx = wrap.clientWidth / 2, cy = wrap.clientHeight / 2;
+  const ns = Math.max(MIN_SCALE, cam.scale / 1.25);
+  cam.x = cx - (cx - cam.x) * (ns / cam.scale);
+  cam.y = cy - (cy - cam.y) * (ns / cam.scale);
+  cam.scale = ns; applyCamera();
+});
+document.getElementById('hud-reset').addEventListener('click', resetCamera);
+
+let idCounter = 1;
+function genId() { return 'obj_' + (idCounter++); }
+
+// ═══════════════════════════════════════════════════════
+//  KONVA SETUP
+// ═══════════════════════════════════════════════════════
+
+const stage = new Konva.Stage({
+  container: 'konva-container',
+  width: wrap.clientWidth,
+  height: wrap.clientHeight,
+});
+
+const bgLayer  = new Konva.Layer(); // grid (static)
+const mainLayer = new Konva.Layer(); // objects
+const uiLayer   = new Konva.Layer(); // pivots, poly preview
+stage.add(bgLayer, mainLayer, uiLayer);
+
+// Resize observer
+new ResizeObserver(() => {
+  stage.width(wrap.clientWidth);
+  stage.height(wrap.clientHeight);
+  mainLayer.batchDraw();
+  updateGrid();
+}).observe(wrap);
+
+// ─── Transformer ───────────────────────────────────────
+const transformer = new Konva.Transformer({
+  keepRatio: false,
+  borderStroke: '#58a6ff',
+  borderStrokeWidth: 1.5,
+  anchorFill: '#fff',
+  anchorStroke: '#58a6ff',
+  anchorSize: 8,
+  rotateEnabled: false,
+});
+uiLayer.add(transformer);
+
+// ═══════════════════════════════════════════════════════
+//  OBJECT MANAGEMENT
+// ═══════════════════════════════════════════════════════
+function createObjectDescriptor(opts) {
+  const id = genId();
+  return {
+    id,
+    name: opts.name || ('Axe ' + id),
+    type: opts.type,       // 'rect' | 'poly' | 'circle'
+    axisType: 'linear',
+    fn: '50 * sin(t)',
+    fill: opts.fill || '#1a4e8c',
+    stroke: opts.stroke || '#58a6ff',
+    strokeWidth: 2,
+    pivotX: opts.pivotX ?? null,   // null = centre
+    pivotY: opts.pivotY ?? null,
+    // rect specific
+    x: opts.x || 0, y: opts.y || 0,
+    width: opts.width || 100, height: opts.height || 40,
+    // circle specific
+    cx: opts.cx || 0, cy: opts.cy || 0,
+    radius: opts.radius || 40,
+    // poly specific
+    points: opts.points || [],
+    // konva refs (not serialized)
+    konvaShape: null,
+    konvaPivot: null,
+    // sim state
+    origX: opts.x || opts.cx || 0, origY: opts.y || opts.cy || 0,
+    origPoints: opts.points ? [...opts.points] : [],
+  };
+}
+
+function getPivotAbs(desc) {
+  if (desc.pivotX !== null && desc.pivotY !== null) {
+    return { x: desc.pivotX, y: desc.pivotY };
+  }
+  if (desc.type === 'rect') {
+    return { x: desc.x + desc.width / 2, y: desc.y + desc.height / 2 };
+  }
+  if (desc.type === 'circle') {
+    return { x: desc.cx, y: desc.cy };
+  }
+  // poly centroid
+  const pts = desc.points;
+  if (pts.length < 2) return { x: 0, y: 0 };
+  let sx = 0, sy = 0, n = pts.length / 2;
+  for (let i = 0; i < pts.length; i += 2) { sx += pts[i]; sy += pts[i + 1]; }
+  return { x: sx / n, y: sy / n };
+}
+
+// ─── Build Konva shape from descriptor ─────────────────
+function buildShape(desc) {
+  let shape;
+  if (desc.type === 'rect') {
+    shape = new Konva.Rect({
+      x: desc.x, y: desc.y,
+      width: desc.width, height: desc.height,
+      fill: desc.fill, stroke: desc.stroke, strokeWidth: desc.strokeWidth,
+      draggable: true, id: desc.id,
+    });
+  } else if (desc.type === 'circle') {
+    shape = new Konva.Circle({
+      x: desc.cx, y: desc.cy,
+      radius: desc.radius,
+      fill: desc.fill, stroke: desc.stroke, strokeWidth: desc.strokeWidth,
+      draggable: true, id: desc.id,
+    });
+  } else {
+    shape = new Konva.Line({
+      points: desc.points,
+      fill: desc.fill, stroke: desc.stroke, strokeWidth: desc.strokeWidth,
+      closed: true, draggable: true, id: desc.id,
+    });
+  }
+  attachShapeEvents(shape, desc);
+  return shape;
+}
+
+function buildPivot(desc) {
+  const p = getPivotAbs(desc);
+  const inv = 1 / cam.scale;
+  const group = new Konva.Group({ x: 0, y: 0, draggable: true });
+  const circle = new Konva.Circle({
+    x: p.x, y: p.y,
+    radius: PIVOT_RADIUS * inv,
+    fill: PIVOT_FILL, stroke: PIVOT_STROKE, strokeWidth: 2 * inv,
+    _pivotMarker: true,
+  });
+  const crossH = new Konva.Line({
+    points: [p.x - 9 * inv, p.y, p.x + 9 * inv, p.y],
+    stroke: PIVOT_STROKE, strokeWidth: 1.5 * inv,
+    _pivotLine: true,
+  });
+  const crossV = new Konva.Line({
+    points: [p.x, p.y - 9 * inv, p.x, p.y + 9 * inv],
+    stroke: PIVOT_STROKE, strokeWidth: 1.5 * inv,
+    _pivotLine: true,
+  });
+  group.add(circle, crossH, crossV);
+  // Drag pivot
+  group.on('dragmove', () => {
+    const dx = group.x(), dy = group.y();
+    desc.pivotX = p.x + dx;
+    desc.pivotY = p.y + dy;
+    syncPropertyPanel(desc);
+  });
+  group.on('mouseenter', () => { document.body.style.cursor = 'crosshair'; });
+  group.on('mouseleave', () => { document.body.style.cursor = 'default'; });
+  return group;
+}
+
+function addObject(desc) {
+  const shape = buildShape(desc);
+  desc.konvaShape = shape;
+  mainLayer.add(shape);
+
+  const pivot = buildPivot(desc);
+  desc.konvaPivot = pivot;
+  uiLayer.add(pivot);
+
+  state.objects.push(desc);
+  mainLayer.batchDraw();
+  uiLayer.batchDraw();
+}
+
+function removeObject(desc) {
+  desc.konvaShape?.destroy();
+  desc.konvaPivot?.destroy();
+  state.objects = state.objects.filter(o => o.id !== desc.id);
+  if (state.selectedId === desc.id) deselectAll();
+  mainLayer.batchDraw();
+  uiLayer.batchDraw();
+}
+
+// ═══════════════════════════════════════════════════════
+//  SHAPE EVENTS
+// ═══════════════════════════════════════════════════════
+function attachShapeEvents(shape, desc) {
+  shape.on('click tap', () => {
+    if (state.mode !== 'edit') return;
+    if (state.tool === 'select') selectObject(desc);
+    else if (state.tool === 'pivot') selectObject(desc);
+  });
+  shape.on('dragend', () => {
+    if (desc.type === 'rect') {
+      desc.x = shape.x(); desc.y = shape.y();
+      desc.origX = desc.x; desc.origY = desc.y;
+    } else if (desc.type === 'circle') {
+      desc.cx = shape.x(); desc.cy = shape.y();
+      desc.origX = desc.cx; desc.origY = desc.cy;
+    } else {
+      // For poly, we track the group offset and embed into points
+      const dx = shape.x(), dy = shape.y();
+      if (Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1) {
+        const newPts = [];
+        for (let i = 0; i < desc.points.length; i += 2) {
+          newPts.push(desc.points[i] + dx, desc.points[i + 1] + dy);
+        }
+        desc.points = newPts;
+        desc.origPoints = [...newPts];
+        shape.points(newPts);
+        shape.x(0); shape.y(0);
+      }
+    }
+    // Recalc pivot position (if auto)
+    if (desc.pivotX === null) refreshPivot(desc);
+    mainLayer.batchDraw();
+    uiLayer.batchDraw();
+    syncPropertyPanel(desc);
+  });
+  shape.on('mouseenter', () => {
+    if (state.mode !== 'edit') return;
+    document.body.style.cursor = state.tool === 'select' ? 'move' : 'default';
+  });
+  shape.on('mouseleave', () => { document.body.style.cursor = 'default'; });
+  shape.on('transform', () => {
+    if (desc.type === 'rect') {
+      desc.width  = Math.round(shape.width()  * shape.scaleX());
+      desc.height = Math.round(shape.height() * shape.scaleY());
+      desc.x = shape.x(); desc.y = shape.y();
+      shape.scaleX(1); shape.scaleY(1);
+      shape.width(desc.width); shape.height(desc.height);
+      desc.origX = desc.x; desc.origY = desc.y;
+    } else if (desc.type === 'circle') {
+      const scale = Math.max(shape.scaleX(), shape.scaleY());
+      desc.radius = Math.round(desc.radius * scale);
+      shape.scaleX(1); shape.scaleY(1);
+      shape.radius(desc.radius);
+      desc.cx = shape.x(); desc.cy = shape.y();
+      desc.origX = desc.cx; desc.origY = desc.cy;
+    }
+    refreshPivot(desc);
+    syncPropertyPanel(desc);
+  });
+}
+
+function refreshPivot(desc) {
+  if (!desc.konvaPivot) return;
+  desc.konvaPivot.destroy();
+  const pivot = buildPivot(desc);
+  desc.konvaPivot = pivot;
+  uiLayer.add(pivot);
+  uiLayer.batchDraw();
+}
+
+// ═══════════════════════════════════════════════════════
+//  SELECTION
+// ═══════════════════════════════════════════════════════
+function selectObject(desc) {
+  state.selectedId = desc.id;
+  transformer.nodes([desc.konvaShape]);
+  uiLayer.batchDraw();
+  showPropertyPanel(desc);
+  document.getElementById('sel-axis-type').value = desc.axisType;
+}
+
+function deselectAll() {
+  state.selectedId = null;
+  transformer.nodes([]);
+  uiLayer.batchDraw();
+  hidePropertyPanel();
+}
+
+// ─── Click on empty stage = deselect ───────────────────
+stage.on('click tap', (e) => {
+  if (state.mode !== 'edit') return;
+  if (e.target === stage) deselectAll();
+});
+
+// ═══════════════════════════════════════════════════════
+//  DRAWING TOOLS
+// ═══════════════════════════════════════════════════════
+stage.on('mousedown touchstart', (e) => {
+  if (state.mode !== 'edit') return;
+  if (pan.active || spaceHeld) return; // panning takes priority
+  const pos = getWorldPos();
+
+  if (state.tool === 'rect' && e.target === stage) {
+    state.isDrawingRect = true;
+    state.rectStart = { ...pos };
+    const strokeW = 1.5 / cam.scale;
+    const preview = new Konva.Rect({
+      x: pos.x, y: pos.y, width: 0, height: 0,
+      stroke: '#58a6ff', strokeWidth: strokeW, dash: [4 / cam.scale, 4 / cam.scale],
+      fill: '#58a6ff22', listening: false,
+    });
+    state.rectPreview = preview;
+    uiLayer.add(preview);
+  }
+
+  if (state.tool === 'circle' && e.target === stage) {
+    state.isDrawingCircle = true;
+    state.circleStart = { ...pos };
+    const strokeW = 1.5 / cam.scale;
+    const preview = new Konva.Circle({
+      x: pos.x, y: pos.y, radius: 0,
+      stroke: '#58a6ff', strokeWidth: strokeW, dash: [4 / cam.scale, 4 / cam.scale],
+      fill: '#58a6ff22', listening: false,
+    });
+    state.circlePreview = preview;
+    uiLayer.add(preview);
+  }
+
+  if (state.tool === 'poly' && e.target === stage) {
+    state.polyPoints.push(pos.x, pos.y);
+    renderPolyPreview();
+  }
+});
+
+stage.on('mousemove touchmove', () => {
+  const pos = getWorldPos();
+  if (state.isDrawingRect && state.rectPreview) {
+    const x = Math.min(pos.x, state.rectStart.x);
+    const y = Math.min(pos.y, state.rectStart.y);
+    const w = Math.abs(pos.x - state.rectStart.x);
+    const h = Math.abs(pos.y - state.rectStart.y);
+    state.rectPreview.x(x); state.rectPreview.y(y);
+    state.rectPreview.width(w); state.rectPreview.height(h);
+    uiLayer.batchDraw();
+  }
+  if (state.isDrawingCircle && state.circlePreview) {
+    const dx = pos.x - state.circleStart.x;
+    const dy = pos.y - state.circleStart.y;
+    const r = Math.sqrt(dx * dx + dy * dy);
+    state.circlePreview.x(state.circleStart.x);
+    state.circlePreview.y(state.circleStart.y);
+    state.circlePreview.radius(r);
+    uiLayer.batchDraw();
+  }
+  if (state.tool === 'poly' && state.polyPoints.length >= 2) {
+    renderPolyPreview(pos);
+  }
+});
+
+stage.on('mouseup touchend', (e) => {
+  if (pan.active) return;
+  const pos = getWorldPos();
+  // Finish rectangle
+  if (state.isDrawingRect && state.rectPreview) {
+    state.isDrawingRect = false;
+    const x = Math.min(pos.x, state.rectStart.x);
+    const y = Math.min(pos.y, state.rectStart.y);
+    const w = Math.abs(pos.x - state.rectStart.x);
+    const h = Math.abs(pos.y - state.rectStart.y);
+    state.rectPreview.destroy();
+    state.rectPreview = null;
+    uiLayer.batchDraw();
+    if (w >= 10 && h >= 10) {
+      const desc = createObjectDescriptor({ type: 'rect', x, y, width: w, height: h });
+      addObject(desc);
+      selectObject(desc);
+    }
+    return;
+  }
+  // Finish circle
+  if (state.isDrawingCircle && state.circlePreview) {
+    state.isDrawingCircle = false;
+    const dx = pos.x - state.circleStart.x;
+    const dy = pos.y - state.circleStart.y;
+    const r = Math.round(Math.sqrt(dx * dx + dy * dy));
+    state.circlePreview.destroy();
+    state.circlePreview = null;
+    uiLayer.batchDraw();
+    if (r >= 5) {
+      const desc = createObjectDescriptor({ type: 'circle', cx: state.circleStart.x, cy: state.circleStart.y, radius: r });
+      addObject(desc);
+      selectObject(desc);
+    }
+  }
+});
+
+// Double-click = close polygon
+stage.on('dblclick dbltap', () => {
+  if (state.tool !== 'poly') return;
+  finishPolygon();
+});
+
+function renderPolyPreview(mousePos) {
+  if (state.polyLine) state.polyLine.destroy();
+  let pts = [...state.polyPoints];
+  if (mousePos) pts.push(mousePos.x, mousePos.y);
+  if (pts.length < 4) { uiLayer.batchDraw(); return; }
+  state.polyLine = new Konva.Line({
+    points: pts, stroke: '#58a6ff', strokeWidth: 1.5,
+    dash: [4, 3], closed: false, listening: false,
+  });
+  uiLayer.add(state.polyLine);
+
+  // Draw vertex dots
+  for (let i = 0; i < state.polyPoints.length; i += 2) {
+    const dot = new Konva.Circle({
+      x: state.polyPoints[i], y: state.polyPoints[i + 1],
+      radius: 3, fill: '#58a6ff', listening: false, id: '__poly_dot__',
+    });
+    uiLayer.add(dot);
+  }
+  uiLayer.batchDraw();
+  const n = state.polyPoints.length / 2;
+  document.getElementById('poly-info').textContent =
+    n > 0 ? `${n} point(s) — double-clic pour fermer` : '';
+}
+
+function finishPolygon() {
+  if (state.polyPoints.length < 6) {
+    showToast('Un polygone nécessite au moins 3 points.');
+    resetPolyState();
+    return;
+  }
+  const pts = [...state.polyPoints];
+  resetPolyState();
+  const desc = createObjectDescriptor({ type: 'poly', points: pts });
+  addObject(desc);
+  selectObject(desc);
+}
+
+function resetPolyState() {
+  state.polyPoints = [];
+  state.polyLine?.destroy();
+  state.polyLine = null;
+  uiLayer.find('#__poly_dot__').forEach(d => d.destroy());
+  uiLayer.batchDraw();
+  document.getElementById('poly-info').textContent = '';
+}
+
+// ═══════════════════════════════════════════════════════
+//  PROPERTY PANEL
+// ═══════════════════════════════════════════════════════
+function showPropertyPanel(desc) {
+  document.getElementById('prop-empty').style.display = 'none';
+  document.getElementById('prop-fields').style.display = 'flex';
+  document.getElementById('prop-id').textContent = desc.id;
+  document.getElementById('prop-name').value = desc.name;
+  document.getElementById('prop-fill').value = desc.fill;
+  document.getElementById('prop-stroke').value = desc.stroke;
+  document.getElementById('prop-fn').value = desc.fn;
+  document.getElementById('prop-axis').value = desc.axisType;
+  document.getElementById('prop-px').value = desc.pivotX ?? '';
+  document.getElementById('prop-py').value = desc.pivotY ?? '';
+  const isRect   = desc.type === 'rect';
+  const isCircle = desc.type === 'circle';
+  document.getElementById('pr-width').style.display   = isRect   ? '' : 'none';
+  document.getElementById('pr-height').style.display  = isRect   ? '' : 'none';
+  document.getElementById('pr-radius').style.display  = isCircle ? '' : 'none';
+  if (isRect) {
+    document.getElementById('prop-width').value  = Math.round(desc.width);
+    document.getElementById('prop-height').value = Math.round(desc.height);
+  }
+  if (isCircle) {
+    document.getElementById('prop-radius').value = Math.round(desc.radius);
+  }
+}
+
+function hidePropertyPanel() {
+  document.getElementById('prop-empty').style.display = '';
+  document.getElementById('prop-fields').style.display = 'none';
+}
+
+function syncPropertyPanel(desc) {
+  if (state.selectedId !== desc.id) return;
+  showPropertyPanel(desc);
+}
+
+// ─── Live prop changes ──────────────────────────────────
+function bindPropChange(id, handler) {
+  document.getElementById(id).addEventListener('input', handler);
+  document.getElementById(id).addEventListener('change', handler);
+}
+
+function getSelectedDesc() {
+  return state.objects.find(o => o.id === state.selectedId);
+}
+
+bindPropChange('prop-name', () => {
+  const d = getSelectedDesc(); if (!d) return;
+  d.name = document.getElementById('prop-name').value;
+});
+bindPropChange('prop-fill', () => {
+  const d = getSelectedDesc(); if (!d) return;
+  d.fill = document.getElementById('prop-fill').value;
+  d.konvaShape.fill(d.fill); mainLayer.batchDraw();
+});
+bindPropChange('prop-stroke', () => {
+  const d = getSelectedDesc(); if (!d) return;
+  d.stroke = document.getElementById('prop-stroke').value;
+  d.konvaShape.stroke(d.stroke); mainLayer.batchDraw();
+});
+bindPropChange('prop-width', () => {
+  const d = getSelectedDesc(); if (!d || d.type !== 'rect') return;
+  d.width = parseInt(document.getElementById('prop-width').value) || d.width;
+  d.konvaShape.width(d.width); mainLayer.batchDraw();
+  refreshPivot(d);
+});
+bindPropChange('prop-height', () => {
+  const d = getSelectedDesc(); if (!d || d.type !== 'rect') return;
+  d.height = parseInt(document.getElementById('prop-height').value) || d.height;
+  d.konvaShape.height(d.height); mainLayer.batchDraw();
+  refreshPivot(d);
+});
+bindPropChange('prop-radius', () => {
+  const d = getSelectedDesc(); if (!d || d.type !== 'circle') return;
+  d.radius = parseInt(document.getElementById('prop-radius').value) || d.radius;
+  d.konvaShape.radius(d.radius); mainLayer.batchDraw();
+  refreshPivot(d);
+});
+bindPropChange('prop-fn', () => {
+  const d = getSelectedDesc(); if (!d) return;
+  d.fn = document.getElementById('prop-fn').value;
+});
+bindPropChange('prop-axis', () => {
+  const d = getSelectedDesc(); if (!d) return;
+  d.axisType = document.getElementById('prop-axis').value;
+});
+bindPropChange('prop-px', () => {
+  const d = getSelectedDesc(); if (!d) return;
+  const v = document.getElementById('prop-px').value;
+  d.pivotX = v === '' ? null : parseFloat(v);
+  refreshPivot(d);
+});
+bindPropChange('prop-py', () => {
+  const d = getSelectedDesc(); if (!d) return;
+  const v = document.getElementById('prop-py').value;
+  d.pivotY = v === '' ? null : parseFloat(v);
+  refreshPivot(d);
+});
+
+document.getElementById('btn-delete-obj').addEventListener('click', () => {
+  const d = getSelectedDesc(); if (!d) return;
+  removeObject(d);
+});
+
+// ═══════════════════════════════════════════════════════
+//  TOOLBOX BUTTONS
+// ═══════════════════════════════════════════════════════
+const toolBtns = {
+  select: document.getElementById('tool-select'),
+  rect:   document.getElementById('tool-rect'),
+  poly:   document.getElementById('tool-poly'),
+  circle: document.getElementById('tool-circle'),
+  pivot:  document.getElementById('tool-pivot'),
+};
+
+function setTool(name) {
+  // Cancel polygon in progress
+  if (state.tool === 'poly' && name !== 'poly' && state.polyPoints.length > 0) {
+    resetPolyState();
+  }
+  // Cancel circle in progress
+  if (state.isDrawingCircle && state.circlePreview) {
+    state.circlePreview.destroy(); state.circlePreview = null;
+    state.isDrawingCircle = false; uiLayer.batchDraw();
+  }
+  state.tool = name;
+  Object.values(toolBtns).forEach(b => b.classList.remove('active'));
+  toolBtns[name].classList.add('active');
+  // Update draggable
+  state.objects.forEach(desc => {
+    desc.konvaShape.draggable(state.mode === 'edit' && name === 'select');
+  });
+  document.getElementById('poly-info').textContent =
+    name === 'poly' ? 'Cliquez pour ajouter des points, double-clic pour fermer.' : '';
+}
+
+toolBtns.select.addEventListener('click', () => setTool('select'));
+toolBtns.rect.addEventListener('click',   () => setTool('rect'));
+toolBtns.poly.addEventListener('click',   () => setTool('poly'));
+toolBtns.circle.addEventListener('click', () => setTool('circle'));
+toolBtns.pivot.addEventListener('click',  () => setTool('pivot'));
+
+// ─── Sidebar axis-type quick sync ──────────────────────
+document.getElementById('sel-axis-type').addEventListener('change', (e) => {
+  const d = getSelectedDesc(); if (!d) return;
+  d.axisType = e.target.value;
+  document.getElementById('prop-axis').value = d.axisType;
+});
+
+setTool('select'); // default
+
+// ═══════════════════════════════════════════════════════
+//  MODE SWITCH
+// ═══════════════════════════════════════════════════════
+const btnMode  = document.getElementById('btn-mode');
+const btnPlay  = document.getElementById('btn-play');
+const btnStop  = document.getElementById('btn-stop');
+const btnClear = document.getElementById('btn-clear');
+
+function setMode(mode) {
+  state.mode = mode;
+  const isEdit = mode === 'edit';
+
+  // Update badge
+  const badge = document.getElementById('mode-badge');
+  badge.textContent = isEdit ? 'MODE ÉDITION' : 'MODE SIMULATION';
+  badge.className = 'badge ' + (isEdit ? 'badge-edit' : 'badge-sim');
+
+  // Header buttons
+  btnMode.textContent = isEdit ? '⇄ Mode Simulation' : '⇄ Mode Édition';
+  btnPlay.disabled  = isEdit;
+  btnStop.disabled  = isEdit;
+
+  // Toolbox & props visibility
+  document.getElementById('toolbox').style.pointerEvents = isEdit ? '' : 'none';
+  document.getElementById('toolbox').style.opacity = isEdit ? '1' : '0.4';
+  document.getElementById('props-panel').style.pointerEvents = isEdit ? '' : 'none';
+
+  // Shapes: disable drag in sim mode
+  state.objects.forEach(desc => {
+    desc.konvaShape.draggable(isEdit && state.tool === 'select');
+    // Show/hide pivot
+    desc.konvaPivot.visible(true);
+  });
+
+  if (!isEdit) {
+    // Store original positions for sim
+    state.objects.forEach(desc => {
+      if (desc.type === 'rect') {
+        desc.origX = desc.konvaShape.x();
+        desc.origY = desc.konvaShape.y();
+      } else if (desc.type === 'circle') {
+        desc.origX = desc.konvaShape.x();
+        desc.origY = desc.konvaShape.y();
+      } else {
+        desc.origPoints = [...desc.konvaShape.points()];
+      }
+    });
+    transformer.nodes([]);
+    deselectAll();
+    document.getElementById('sim-overlay').classList.add('show');
+  } else {
+    stopSim();
+    // Restore original positions
+    state.objects.forEach(desc => resetShapePosition(desc));
+    state.t = 0;
+    updateSlider();
+    document.getElementById('sim-overlay').classList.remove('show');
+  }
+
+  mainLayer.batchDraw();
+  uiLayer.batchDraw();
+}
+
+btnMode.addEventListener('click', () => {
+  setMode(state.mode === 'edit' ? 'sim' : 'edit');
+});
+
+btnClear.addEventListener('click', () => {
+  if (!confirm('Supprimer tous les objets ?')) return;
+  stopSim();
+  [...state.objects].forEach(d => removeObject(d));
+  idCounter = 1;
+  state.t = 0;
+  updateSlider();
+});
+
+// ═══════════════════════════════════════════════════════
+//  MATH PARSER (math.js)
+// ═══════════════════════════════════════════════════════
+const compiledFns = new Map();
+
+function evalFn(fnStr, t) {
+  if (!fnStr || fnStr.trim() === '') return 0;
+  try {
+    let fn = compiledFns.get(fnStr);
+    if (!fn) {
+      fn = math.compile(fnStr);
+      compiledFns.set(fnStr, fn);
+    }
+    const result = fn.evaluate({ t, pi: Math.PI, e: Math.E });
+    return typeof result === 'number' && isFinite(result) ? result : 0;
+  } catch (err) {
+    return 0;
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  SIMULATION ENGINE
+// ═══════════════════════════════════════════════════════
+function resetShapePosition(desc) {
+  if (desc.type === 'rect') {
+    desc.konvaShape.x(desc.origX);
+    desc.konvaShape.y(desc.origY);
+    desc.konvaShape.rotation(0);
+    desc.konvaShape.offsetX(0); desc.konvaShape.offsetY(0);
+  } else if (desc.type === 'circle') {
+    desc.konvaShape.x(desc.origX);
+    desc.konvaShape.y(desc.origY);
+    desc.konvaShape.rotation(0);
+  } else {
+    desc.konvaShape.points([...desc.origPoints]);
+    desc.konvaShape.x(0); desc.konvaShape.y(0);
+    desc.konvaShape.rotation(0);
+  }
+}
+
+function applyTransform(desc, t) {
+  const val = evalFn(desc.fn, t);
+  const pivot = getPivotAbs(desc);
+
+  if (desc.axisType === 'linear') {
+    if (desc.type === 'rect') {
+      desc.konvaShape.x(desc.origX + val); desc.konvaShape.y(desc.origY);
+    } else if (desc.type === 'circle') {
+      desc.konvaShape.x(desc.origX + val); desc.konvaShape.y(desc.origY);
+    } else {
+      const pts = [];
+      for (let i = 0; i < desc.origPoints.length; i += 2)
+        pts.push(desc.origPoints[i] + val, desc.origPoints[i + 1]);
+      desc.konvaShape.points(pts);
+    }
+
+  } else if (desc.axisType === 'linear-x') {
+    if (desc.type === 'rect') {
+      desc.konvaShape.x(desc.origX + val); desc.konvaShape.y(desc.origY);
+    } else if (desc.type === 'circle') {
+      desc.konvaShape.x(desc.origX + val); desc.konvaShape.y(desc.origY);
+    } else {
+      const pts = [];
+      for (let i = 0; i < desc.origPoints.length; i += 2)
+        pts.push(desc.origPoints[i] + val, desc.origPoints[i + 1]);
+      desc.konvaShape.points(pts);
+    }
+
+  } else if (desc.axisType === 'linear-y') {
+    if (desc.type === 'rect') {
+      desc.konvaShape.x(desc.origX); desc.konvaShape.y(desc.origY + val);
+    } else if (desc.type === 'circle') {
+      desc.konvaShape.x(desc.origX); desc.konvaShape.y(desc.origY + val);
+    } else {
+      const pts = [];
+      for (let i = 0; i < desc.origPoints.length; i += 2)
+        pts.push(desc.origPoints[i], desc.origPoints[i + 1] + val);
+      desc.konvaShape.points(pts);
+    }
+
+  } else if (desc.axisType === 'rotation') {
+    const angle = val;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const px = pivot.x, py = pivot.y;
+
+    if (desc.type === 'rect') {
+      desc.konvaShape.x(desc.origX); desc.konvaShape.y(desc.origY);
+      desc.konvaShape.offsetX(px - desc.origX);
+      desc.konvaShape.offsetY(py - desc.origY);
+      desc.konvaShape.rotation(angle * 180 / Math.PI);
+    } else if (desc.type === 'circle') {
+      // Orbit the circle center around pivot
+      const dx = desc.origX - px, dy = desc.origY - py;
+      desc.konvaShape.x(px + dx * cos - dy * sin);
+      desc.konvaShape.y(py + dx * sin + dy * cos);
+    } else {
+      const pts = [];
+      for (let i = 0; i < desc.origPoints.length; i += 2) {
+        const dx = desc.origPoints[i] - px;
+        const dy = desc.origPoints[i + 1] - py;
+        pts.push(px + dx * cos - dy * sin, py + dx * sin + dy * cos);
+      }
+      desc.konvaShape.points(pts);
+    }
+  }
+}
+
+function simFrame(timestamp) {
+  if (!state.playing) return;
+  if (state.lastTime == null) state.lastTime = timestamp;
+  const dt = (timestamp - state.lastTime) / 1000; // seconds
+  state.lastTime = timestamp;
+  state.t += dt * state.speed;
+
+  // Clamp to slider max
+  const maxT = parseFloat(document.getElementById('slider-t').max);
+  if (state.t > maxT) state.t = 0; // loop
+
+  updateSlider();
+  applyAllTransforms(state.t);
+
+  state.animId = requestAnimationFrame(simFrame);
+}
+
+function applyAllTransforms(t) {
+  state.objects.forEach(d => applyTransform(d, t));
+  mainLayer.batchDraw();
+}
+
+function startSim() {
+  if (state.playing) return;
+  state.playing = true;
+  state.lastTime = null;
+  state.animId = requestAnimationFrame(simFrame);
+  btnPlay.textContent = '⏸ Pause';
+  btnPlay.disabled = false;
+}
+btnPlay.addEventListener('click', () => {
+  if (state.mode !== 'sim') return;
+  if (state.playing) pauseSim(); else startSim();
+});
+
+function pauseSim() {
+  state.playing = false;
+  cancelAnimationFrame(state.animId);
+  btnPlay.textContent = '▶ Jouer';
+  state.lastTime = null;
+}
+
+function stopSim() {
+  state.playing = false;
+  cancelAnimationFrame(state.animId);
+  state.lastTime = null;
+  btnPlay.textContent = '▶ Jouer';
+  btnStop.disabled = true;
+  btnPlay.disabled = (state.mode === 'edit');
+}
+btnStop.addEventListener('click', () => {
+  stopSim();
+  state.t = 0;
+  updateSlider();
+  // restore
+  state.objects.forEach(d => resetShapePosition(d));
+  mainLayer.batchDraw();
+  btnStop.disabled = true;
+  btnPlay.disabled = false;
+});
+
+function updateSlider() {
+  const slider = document.getElementById('slider-t');
+  slider.value = Math.min(state.t, parseFloat(slider.max));
+  document.getElementById('t-display').textContent = state.t.toFixed(3);
+}
+
+// Timeline slider manual control
+document.getElementById('slider-t').addEventListener('input', (e) => {
+  state.t = parseFloat(e.target.value);
+  document.getElementById('t-display').textContent = state.t.toFixed(3);
+  if (state.mode === 'sim') applyAllTransforms(state.t);
+});
+
+// Speed control
+document.getElementById('sel-speed').addEventListener('change', (e) => {
+  state.speed = parseFloat(e.target.value);
+});
+
+// ─── Switch play→stop enabled ───────────────────────────
+const _origStart = startSim;
+btnPlay.addEventListener('click', () => {
+  if (state.mode !== 'sim') return;
+  btnStop.disabled = false;
+}, { capture: true });
+
+// ═══════════════════════════════════════════════════════
+//  TOAST
+// ═══════════════════════════════════════════════════════
+let toastTimer;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+// ═══════════════════════════════════════════════════════
+//  KEYBOARD SHORTCUTS
+// ═══════════════════════════════════════════════════════
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  // Space = pan mode (hold) when in edit, play/pause in sim
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (state.mode === 'sim') {
+      if (state.playing) pauseSim(); else startSim();
+    } else if (!spaceHeld) {
+      spaceHeld = true;
+      document.getElementById('konva-container').classList.add('pan-ready');
+    }
+    return;
+  }
+  switch (e.key) {
+    case 'Escape':
+      if (state.tool === 'poly' && state.polyPoints.length > 0) resetPolyState();
+      else deselectAll();
+      break;
+    case 'Delete':
+    case 'Backspace': {
+      const d = getSelectedDesc(); if (d) removeObject(d);
+      break;
+    }
+    case 'h': case 'H': resetCamera(); break;
+    case 'r': case 'R': setTool('rect'); break;
+    case 'p': case 'P': setTool('poly'); break;
+    case 'c': case 'C': setTool('circle'); break;
+    case 's': case 'S': setTool('select'); break;
+  }
+});
+document.addEventListener('keyup', (e) => {
+  if (e.key === ' ') {
+    spaceHeld = false;
+    endPan();
+    document.getElementById('konva-container').classList.remove('pan-ready');
+  }
+});
+
+
+// ═══════════════════════════════════════════════════════
+//  INIT: Add a demo rectangle so the canvas is not empty
+// ═══════════════════════════════════════════════════════
+(function initDemo() {
+  const cx = Math.max(400, wrap.clientWidth) / 2;
+  const cy = Math.max(300, wrap.clientHeight) / 2;
+  const desc = createObjectDescriptor({
+    type: 'rect',
+    x: cx - 75, y: cy - 20,
+    width: 150, height: 40,
+    fill: '#0d3b6e', stroke: '#58a6ff',
+  });
+  desc.name = 'Rail principal';
+  desc.fn = '50 * sin(t)';
+  desc.axisType = 'linear-x';
+  addObject(desc);
+})();
+// ═══════════════════════════════════════════════════════
+//  EXPORT / IMPORT CONFIGURATION
+// ═══════════════════════════════════════════════════════
+const SAVE_VERSION = 1;
+
+// Fields to persist (exclude Konva refs)
+const PERSIST_FIELDS = [
+  'id','name','type','axisType','fn',
+  'fill','stroke','strokeWidth',
+  'pivotX','pivotY',
+  'x','y','width','height',
+  'cx','cy','radius',
+  'points','origX','origY','origPoints',
+];
+
+function exportConfig() {
+  if (state.mode !== 'edit') {
+    showToast('Revenez en Mode Édition pour sauvegarder.'); return;
+  }
+  const data = {
+    version: SAVE_VERSION,
+    savedAt: new Date().toISOString(),
+    objects: state.objects.map(desc => {
+      const obj = {};
+      PERSIST_FIELDS.forEach(k => { if (k in desc) obj[k] = desc[k]; });
+      return obj;
+    }),
+  };
+  const json = JSON.stringify(data, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url;
+  a.download = 'simkinema_config_' + Date.now() + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('✔ Configuration sauvegardée.');
+}
+
+function importConfig(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data.objects || !Array.isArray(data.objects))
+        throw new Error('Format invalide : champ "objects" manquant.');
+
+      // Switch to edit mode first
+      if (state.mode !== 'edit') setMode('edit');
+
+      // Clear existing objects
+      stopSim();
+      [...state.objects].forEach(d => removeObject(d));
+      idCounter = 1;
+      state.t = 0; updateSlider();
+
+      // Re-create objects from saved data
+      data.objects.forEach(saved => {
+        const desc = createObjectDescriptor(saved);
+        // Override id counter if needed to keep saved IDs
+        Object.assign(desc, saved);
+        // Restore sim original state fields
+        desc.origX = saved.origX ?? saved.x ?? saved.cx ?? 0;
+        desc.origY = saved.origY ?? saved.y ?? saved.cy ?? 0;
+        desc.origPoints = saved.origPoints ? [...saved.origPoints] : [...(saved.points || [])];
+        // Konva refs will be built by addObject
+        desc.konvaShape = null; desc.konvaPivot = null;
+        addObject(desc);
+      });
+
+      // Advance idCounter past max loaded id
+      data.objects.forEach(o => {
+        const n = parseInt(o.id?.replace('obj_', ''));
+        if (!isNaN(n) && n >= idCounter) idCounter = n + 1;
+      });
+
+      showToast('✔ ' + data.objects.length + ' objet(s) chargé(s).');
+      deselectAll();
+    } catch (err) {
+      showToast('❌ Erreur : ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+document.getElementById('btn-export-cfg').addEventListener('click', exportConfig);
+document.getElementById('btn-import-cfg').addEventListener('click', () => {
+  document.getElementById('file-import').value = ''; // reset so same file can be re-loaded
+  document.getElementById('file-import').click();
+});
+document.getElementById('file-import').addEventListener('change', (e) => {
+  importConfig(e.target.files[0]);
+});
+</script>
+</body>
+</html>
