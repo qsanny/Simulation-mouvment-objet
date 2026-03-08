@@ -27,6 +27,15 @@ public partial class MainViewModel : ObservableObject
     public CanvasViewModel CanvasVm { get; } = new();
 
     [ObservableProperty] private bool _isEditMode = true;
+    partial void OnIsEditModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsActiveWeb));
+        OnPropertyChanged(nameof(IsActiveOxy));
+    }
+
+    public bool IsActiveWeb => !IsEditMode && UseWebSimulation;
+    public bool IsActiveOxy => !IsEditMode && !UseWebSimulation;
+
     [ObservableProperty] private string _selectedTool = "select"; // 'select', 'rect', 'circle', 'poly'
 
     private SimObjectViewModel? _selectedObject;
@@ -55,6 +64,15 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private double _speed = 1.0;
 
     public ObservableCollection<double> AvailableSpeeds { get; } = new() { 0.5, 1.0, 2.0, 5.0 };
+
+    [ObservableProperty]
+    private bool _useWebSimulation = false;
+
+    partial void OnUseWebSimulationChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsActiveWeb));
+        OnPropertyChanged(nameof(IsActiveOxy));
+    }
 
     public MainViewModel(IConfigService configService, IKinematicTransformer transformer, IWebViewInteropService interopService)
     {
@@ -155,10 +173,9 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void OpenWebSimulation()
+    private void ToggleWebSimulation()
     {
-        var win = new WebSimulationWindow(_interopService);
-        win.Show();
+        UseWebSimulation = !UseWebSimulation;
     }
 
     [RelayCommand]

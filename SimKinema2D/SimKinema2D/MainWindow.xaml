@@ -6,6 +6,7 @@
         xmlns:local="clr-namespace:SimKinema2D"
         xmlns:vm="clr-namespace:SimKinema2D.ViewModels"
         xmlns:oxy="http://oxyplot.org/wpf"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         xmlns:conv="clr-namespace:SimKinema2D.Converters"
         mc:Ignorable="d"
         Title="SimKinema 2D" Height="700" Width="1000"
@@ -49,7 +50,21 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="Web Simulation (HTML)" Command="{Binding OpenWebSimulationCommand}" Style="{StaticResource HeaderBtn}" Foreground="#58a6ff" Margin="0,0,10,0"/>
+                    <!-- Toggle Web/OxyPlot Mode -->
+                    <Button Command="{Binding ToggleWebSimulationCommand}" 
+                            Visibility="{Binding IsEditMode, Converter={StaticResource InvBoolToVis}}"
+                            Foreground="#58a6ff" Margin="0,0,10,0">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource HeaderBtn}">
+                                <Setter Property="Content" Value="Mode Web"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding UseWebSimulation}" Value="True">
+                                        <Setter Property="Content" Value="Mode OxyPlot"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                     <Button Content="Effacer" Command="{Binding ClearAllCommand}" Style="{StaticResource HeaderBtn}" Foreground="#f85149"/>
                 </StackPanel>
             </Grid>
@@ -109,9 +124,13 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <!-- Simulation Plot -->
+                <!-- Simulation Plot (OxyPlot) -->
                 <oxy:PlotView Model="{Binding CanvasVm.SimPlotModel}" Background="Transparent" 
-                              Visibility="{Binding IsEditMode, Converter={StaticResource InvBoolToVis}}"/>
+                              Visibility="{Binding IsActiveOxy, Converter={StaticResource BoolToVis}}"/>
+                              
+                <!-- Simulation Plot (WebView2) -->
+                <wv2:WebView2 x:Name="SimWebView" DefaultBackgroundColor="Transparent"
+                              Visibility="{Binding IsActiveWeb, Converter={StaticResource BoolToVis}}"/>
 
             </Grid>
 
