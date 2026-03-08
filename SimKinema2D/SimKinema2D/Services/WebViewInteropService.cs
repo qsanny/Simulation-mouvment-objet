@@ -58,4 +58,22 @@ public class WebViewInteropService : IWebViewInteropService
         _coreWebView.PostWebMessageAsJson(json);
         Console.WriteLine($"[WebViewInterop Send] {json}");
     }
+
+    public void SendInitializeScene(System.Collections.Generic.IEnumerable<SimObject> objects)
+    {
+        if (_coreWebView == null) return;
+
+        var payload = new InteropMessage
+        {
+            Type = "InitializeScene",
+            Data = JsonSerializer.SerializeToElement(new InitializeSceneData
+            {
+                Objects = objects
+            })
+        };
+
+        var json = JsonSerializer.Serialize(payload);
+        _coreWebView.PostWebMessageAsJson(json);
+        // Console.WriteLine($"[WebViewInterop InitializeScene] Sent objects count: {System.Linq.Enumerable.Count(objects)}");
+    }
 }

@@ -1,4 +1,5 @@
 using System;
+using SimKinema2D.Models;
 
 namespace SimKinema2D.Services;
 
@@ -18,4 +19,9 @@ public interface IWebViewInteropService
     /// Event fired when a message is received from WebView2 Javascript context.
     /// </summary>
     event EventHandler<string>? MessageReceived;
+
+    /// <summary>
+    /// Sends the full initial list of simulation objects to replace the JS canvas context.
+    /// </summary>
+    void SendInitializeScene(System.Collections.Generic.IEnumerable<SimObject> objects);
 }

@@ -1,18 +1,14 @@
 using SimKinema2D.Models;
 using SimKinema2D.ViewModels;
 using System;
-using System.IO;
 using System.Windows;
 using System.Windows.Input;
-using Microsoft.Extensions.DependencyInjection;
-using SimKinema2D.Services;
 
 namespace SimKinema2D;
 
 public partial class MainWindow : Window
 {
     private MainViewModel Vm => (MainViewModel)DataContext;
-    private readonly IWebViewInteropService _interopService;
     
     private Point _drawStart;
     private SimObjectViewModel? _currentDrawObj;
@@ -20,42 +16,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        
-        // Grab service from App (since MainWindow doesn't have a constructor with params yet in generic app.xaml setups)
-        _interopService = App.ServiceProvider.GetRequiredService<IWebViewInteropService>();
-
-        InitializeAsync();
-    }
-
-    private async void InitializeAsync()
-    {
-        await SimWebView.EnsureCoreWebView2Async(null);
-        SimWebView.CoreWebView2InitializationCompleted += SimWebView_CoreWebView2InitializationCompleted;
-        
-        // Load the HTML file
-        string htmlPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "..", "..", "simulation.html");
-        htmlPath = Path.GetFullPath(htmlPath);
-        if (File.Exists(htmlPath))
-        {
-            SimWebView.Source = new Uri(htmlPath);
-        }
-        else
-        {
-            // Fallback for published builds
-            string localHtmlPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "simulation.html");
-            if (File.Exists(localHtmlPath))
-            {
-                SimWebView.Source = new Uri(localHtmlPath);
-            }
-        }
-    }
-
-    private void SimWebView_CoreWebView2InitializationCompleted(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2InitializationCompletedEventArgs e)
-    {
-        if (e.IsSuccess)
-        {
-            _interopService.Initialize(SimWebView.CoreWebView2);
-        }
     }
 
     private void Canvas_MouseDown(object sender, MouseButtonEventArgs e)

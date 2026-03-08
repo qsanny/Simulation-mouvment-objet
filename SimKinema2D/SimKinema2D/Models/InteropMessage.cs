@@ -20,3 +20,8 @@ public class UpdateFunctionData
     [JsonPropertyName("newFunction")]
     public string NewFunction { get; set; } = string.Empty;
 }
+public class InitializeSceneData
+{
+    [JsonPropertyName("objects")]
+    public System.Collections.Generic.IEnumerable<SimObject> Objects { get; set; } = System.Linq.Enumerable.Empty<SimObject>();
+}

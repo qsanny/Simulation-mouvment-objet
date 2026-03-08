@@ -61,6 +61,8 @@ public partial class MainViewModel : ObservableObject
         if (!IsEditMode) UpdateAnnotations(value);
     }
 
+    [ObservableProperty] private int _stressTestCount = 100;
+
     [ObservableProperty] private double _speed = 1.0;
 
     public ObservableCollection<double> AvailableSpeeds { get; } = new() { 0.5, 1.0, 2.0, 5.0 };
@@ -72,6 +74,11 @@ public partial class MainViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsActiveWeb));
         OnPropertyChanged(nameof(IsActiveOxy));
+        
+        if (value && !IsEditMode)
+        {
+            _interopService.SendInitializeScene(CanvasVm.Objects.Select(o => o.Model));
+        }
     }
 
     public MainViewModel(IConfigService configService, IKinematicTransformer transformer, IWebViewInteropService interopService)
@@ -146,6 +153,49 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void OpenWebSimulation()
+    {
+        var win = new WebSimulationWindow(_interopService);
+        win.Show();
+    }
+
+    [RelayCommand]
+    private void GenerateStressTestObjects()
+    {
+        ClearAll();
+        
+        var rand = new Random();
+        string[] funcs = { "50 * sin(t*{0})", "30 * cos(t+{0})", "100 * sin(t)", "20 * t", "40 * sin(t) * cos(t)" };
+        
+        for (int i = 0; i < StressTestCount; i++)
+        {
+            bool isRect = rand.NextDouble() > 0.5;
+            var obj = new SimObject
+            {
+                Id = $"obj_{i+1}",
+                Name = $"StressObj {i+1}",
+                Type = isRect ? ObjectType.Rectangle : ObjectType.Circle,
+                OrigX = rand.Next(50, 800),
+                OrigY = rand.Next(50, 500),
+                Width = isRect ? rand.Next(10, 50) : 0,
+                Height = isRect ? rand.Next(10, 50) : 0,
+                Radius = isRect ? 0 : rand.Next(10, 30),
+                AxisType = rand.NextDouble() > 0.5 ? AxisType.LinearX : AxisType.LinearY,
+                Function = string.Format(funcs[rand.Next(funcs.Length)], rand.Next(1, 5)),
+                FillHex = $"#{rand.Next(0x1000000):X6}",
+                StrokeHex = $"#{rand.Next(0x1000000):X6}",
+                StrokeWidth = 1
+            };
+            CanvasVm.Objects.Add(new SimObjectViewModel(obj));
+        }
+
+        if (UseWebSimulation && !IsEditMode)
+        {
+            _interopService.SendInitializeScene(CanvasVm.Objects.Select(o => o.Model));
+        }
+    }
+
+    [RelayCommand]
     private void ToggleMode()
     {
         IsEditMode = !IsEditMode;
@@ -160,6 +210,11 @@ public partial class MainViewModel : ObservableObject
         {
             SelectedObject = null;
             BuildOxyPlotAnnotations();
+            
+            if (UseWebSimulation)
+            {
+                _interopService.SendInitializeScene(CanvasVm.Objects.Select(o => o.Model));
+            }
         }
     }
 
