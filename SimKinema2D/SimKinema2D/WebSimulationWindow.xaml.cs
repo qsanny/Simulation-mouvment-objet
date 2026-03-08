@@ -7,9 +7,12 @@ namespace SimKinema2D;
 
 public partial class WebSimulationWindow : Window
 {
-    public WebSimulationWindow()
+    private readonly Services.IWebViewInteropService _interopService;
+
+    public WebSimulationWindow(Services.IWebViewInteropService interopService)
     {
         InitializeComponent();
+        _interopService = interopService;
         InitializeAsync();
     }
 
@@ -17,6 +20,9 @@ public partial class WebSimulationWindow : Window
     {
         // Must await initialization before setting Source
         await webView.EnsureCoreWebView2Async(null);
+
+        // Bridge setup
+        _interopService.Initialize(webView.CoreWebView2);
 
         // Construct absolute path to simulation.html located in the parent directory of SimKinema2D.sln
         var baseDir = AppDomain.CurrentDomain.BaseDirectory;

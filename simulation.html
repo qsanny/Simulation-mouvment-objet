@@ -1790,13 +1790,33 @@ function importConfig(file) {
 }
 
 document.getElementById('btn-export-cfg').addEventListener('click', exportConfig);
-document.getElementById('btn-import-cfg').addEventListener('click', () => {
-  document.getElementById('file-import').value = ''; // reset so same file can be re-loaded
-  document.getElementById('file-import').click();
-});
 document.getElementById('file-import').addEventListener('change', (e) => {
   importConfig(e.target.files[0]);
 });
+
+// ═══════════════════════════════════════════════════════
+//  WEBVIEW2 INTEROP (C# <-> JS)
+// ═══════════════════════════════════════════════════════
+if (window.chrome && window.chrome.webview) {
+  window.chrome.webview.addEventListener('message', event => {
+    try {
+      const payload = event.data;
+      if (payload && payload.type === 'UpdateFunction') {
+        const { objectId, newFunction } = payload.data;
+        const targetObj = state.objects.find(o => o.id === objectId);
+        if (targetObj) {
+          targetObj.fn = newFunction;
+          // If the object is currently selected in the web UI, sync the property panel visually
+          if (state.selectedId === objectId) {
+            document.getElementById('prop-fn').value = newFunction;
+          }
+        }
+      }
+    } catch (err) {
+      console.error("[WebView2 Interop Error]", err);
+    }
+  });
+}
 </script>
 </body>
 </html>

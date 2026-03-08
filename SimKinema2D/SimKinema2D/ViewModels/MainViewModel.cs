@@ -18,6 +18,7 @@ public partial class MainViewModel : ObservableObject
 {
     private readonly IConfigService _configService;
     private readonly IKinematicTransformer _transformer;
+    private readonly IWebViewInteropService _interopService;
     private readonly DispatcherTimer _simTimer;
     private readonly Stopwatch _stopwatch = new();
     
@@ -27,7 +28,22 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty] private bool _isEditMode = true;
     [ObservableProperty] private string _selectedTool = "select"; // 'select', 'rect', 'circle', 'poly'
-    [ObservableProperty] private SimObjectViewModel? _selectedObject;
+
+    private SimObjectViewModel? _selectedObject;
+    public SimObjectViewModel? SelectedObject
+    {
+        get => _selectedObject;
+        set
+        {
+            if (_selectedObject != null)
+                _selectedObject.PropertyChanged -= SelectedObject_PropertyChanged;
+
+            SetProperty(ref _selectedObject, value);
+
+            if (_selectedObject != null)
+                _selectedObject.PropertyChanged += SelectedObject_PropertyChanged;
+        }
+    }
     
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private double _timeT;
@@ -40,10 +56,11 @@ public partial class MainViewModel : ObservableObject
 
     public ObservableCollection<double> AvailableSpeeds { get; } = new() { 0.5, 1.0, 2.0, 5.0 };
 
-    public MainViewModel(IConfigService configService, IKinematicTransformer transformer)
+    public MainViewModel(IConfigService configService, IKinematicTransformer transformer, IWebViewInteropService interopService)
     {
         _configService = configService;
         _transformer = transformer;
+        _interopService = interopService;
 
         _simTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) }; // ~60fps
         _simTimer.Tick += OnSimTick;
@@ -59,6 +76,15 @@ public partial class MainViewModel : ObservableObject
         var pm = CanvasVm.SimPlotModel;
         pm.Axes.Add(new LinearAxis { Position = AxisPosition.Bottom, MajorGridlineStyle = LineStyle.Solid, MinorGridlineStyle = LineStyle.Dot });
         pm.Axes.Add(new LinearAxis { Position = AxisPosition.Left, MajorGridlineStyle = LineStyle.Solid, MinorGridlineStyle = LineStyle.Dot });
+    }
+
+    private void SelectedObject_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SimObjectViewModel.Function) && SelectedObject != null)
+        {
+            // Send update to Web Simulation
+            _interopService.SendUpdateFunction(SelectedObject.Id, SelectedObject.Function);
+        }
     }
 
     private void AddDemoObject()
@@ -102,7 +128,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void OpenWebSimulation()
     {
-        var win = new WebSimulationWindow();
+        var win = new WebSimulationWindow(_interopService);
         win.Show();
     }
 

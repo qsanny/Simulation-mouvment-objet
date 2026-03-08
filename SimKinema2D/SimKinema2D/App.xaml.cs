@@ -17,6 +17,8 @@ public partial class App : Application
         services.AddSingleton<IFunctionEvaluator, NCalcFunctionEvaluator>();
         services.AddSingleton<IKinematicTransformer, KinematicTransformer>();
         services.AddSingleton<IConfigService, JsonConfigService>();
+        services.AddSingleton<IWebViewInteropService, WebViewInteropService>();
+
 
         // ViewModels
         services.AddSingleton<MainViewModel>();
