@@ -1,0 +1,11 @@
+  Identification des projets à restaurer...
+  Tous les projets sont à jour pour la restauration.
+C:\Users\qadir\Documents\Projets devs\Simulation mouvment objet\SimKinema2D\SimKinema2D\Services\NCalcFunctionEvaluator.cs(24,56): error CS0103: Le nom 'EvaluateOptions' n'existe pas dans le contexte actuel [C:\Users\qadir\Documents\Projets devs\Simulation mouvment objet\SimKinema2D\SimKinema2D\SimKinema2D_gduozujc_wpftmp.csproj]
+
+ÉCHEC de la build.
+
+C:\Users\qadir\Documents\Projets devs\Simulation mouvment objet\SimKinema2D\SimKinema2D\Services\NCalcFunctionEvaluator.cs(24,56): error CS0103: Le nom 'EvaluateOptions' n'existe pas dans le contexte actuel [C:\Users\qadir\Documents\Projets devs\Simulation mouvment objet\SimKinema2D\SimKinema2D\SimKinema2D_gduozujc_wpftmp.csproj]
+    0 Avertissement(s)
+    1 Erreur(s)
+
+Temps écoulé 00:00:01.06

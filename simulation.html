@@ -510,6 +510,13 @@
         <label>Position pivot Y</label>
         <input type="number" id="prop-py" placeholder="auto"/>
       </div>
+      <div class="prop-row">
+        <label>🔗 Objet parent</label>
+        <select id="prop-parent"><option value="">— Aucun —</option></select>
+        <div class="fn-hint" style="color:#d29922">
+          Les enfants héritent du mouvement parent + ajoutent leur propre.
+        </div>
+      </div>
       <div style="margin-top:4px">
         <button class="btn btn-clear" style="width:100%" id="btn-delete-obj">🗑 Supprimer l'objet</button>
       </div>
@@ -591,6 +598,10 @@ function applyCamera() {
   document.getElementById('hud-zoom-pct').textContent = Math.round(cam.scale * 100) + '%';
   // Update dynamic grid background
   updateGrid();
+  // Sync connection layer
+  connLayer.x(cam.x); connLayer.y(cam.y);
+  connLayer.scaleX(cam.scale); connLayer.scaleY(cam.scale);
+  connLayer.batchDraw();
 }
 
 function updateGrid() {
@@ -731,6 +742,48 @@ const transformer = new Konva.Transformer({
 });
 uiLayer.add(transformer);
 
+// ─── Connection lines layer (parent→child visual) ──────
+const connLayer = new Konva.Layer();
+stage.add(bgLayer, connLayer, mainLayer, uiLayer);
+
+function refreshConnections() {
+  connLayer.destroyChildren();
+  if (state.mode !== 'edit') { connLayer.batchDraw(); return; }
+  state.objects.forEach(desc => {
+    if (!desc.parentId) return;
+    const parent = state.objects.find(o => o.id === desc.parentId);
+    if (!parent) return;
+    const pc = getDescCenter(parent);
+    const cc = getDescCenter(desc);
+    const line = new Konva.Line({
+      points: [pc.x, pc.y, cc.x, cc.y],
+      stroke: '#d29922', strokeWidth: 1.5 / cam.scale,
+      dash: [6 / cam.scale, 4 / cam.scale], listening: false, opacity: 0.7,
+    });
+    const dot = new Konva.Circle({
+      x: cc.x, y: cc.y, radius: 5 / cam.scale,
+      fill: '#d29922', opacity: 0.7, listening: false,
+    });
+    connLayer.add(line, dot);
+  });
+  connLayer.batchDraw();
+}
+
+function applyConnLayer() {
+  connLayer.x(cam.x); connLayer.y(cam.y);
+  connLayer.scaleX(cam.scale); connLayer.scaleY(cam.scale);
+}
+
+function getDescCenter(desc) {
+  if (desc.type === 'rect')   return { x: desc.x + desc.width / 2, y: desc.y + desc.height / 2 };
+  if (desc.type === 'circle') return { x: desc.cx, y: desc.cy };
+  const pts = desc.points;
+  if (!pts.length) return { x: 0, y: 0 };
+  let sx = 0, sy = 0, n = pts.length / 2;
+  for (let i = 0; i < pts.length; i += 2) { sx += pts[i]; sy += pts[i + 1]; }
+  return { x: sx / n, y: sy / n };
+}
+
 // ═══════════════════════════════════════════════════════
 //  OBJECT MANAGEMENT
 // ═══════════════════════════════════════════════════════
@@ -740,6 +793,7 @@ function createObjectDescriptor(opts) {
     id,
     name: opts.name || ('Axe ' + id),
     type: opts.type,       // 'rect' | 'poly' | 'circle'
+    parentId: opts.parentId ?? null,  // kinematic parent
     axisType: 'linear',
     fn: '50 * sin(t)',
     fill: opts.fill || '#1a4e8c',
@@ -855,15 +909,19 @@ function addObject(desc) {
   state.objects.push(desc);
   mainLayer.batchDraw();
   uiLayer.batchDraw();
+  refreshConnections();
 }
 
 function removeObject(desc) {
   desc.konvaShape?.destroy();
   desc.konvaPivot?.destroy();
   state.objects = state.objects.filter(o => o.id !== desc.id);
+  // Orphan children
+  state.objects.forEach(o => { if (o.parentId === desc.id) o.parentId = null; });
   if (state.selectedId === desc.id) deselectAll();
   mainLayer.batchDraw();
   uiLayer.batchDraw();
+  refreshConnections();
 }
 
 // ═══════════════════════════════════════════════════════
@@ -1142,6 +1200,18 @@ function showPropertyPanel(desc) {
   if (isCircle) {
     document.getElementById('prop-radius').value = Math.round(desc.radius);
   }
+  // Populate parent dropdown (exclude self + descendants)
+  const sel = document.getElementById('prop-parent');
+  sel.innerHTML = '<option value="">\u2014 Aucun \u2014</option>';
+  state.objects.forEach(o => {
+    if (o.id === desc.id) return;
+    if (isDescendantOf(desc, o)) return; // avoid cycles
+    const opt = document.createElement('option');
+    opt.value = o.id;
+    opt.textContent = (o.name || o.id) + ' [' + o.id + ']';
+    if (o.id === desc.parentId) opt.selected = true;
+    sel.appendChild(opt);
+  });
 }
 
 function hidePropertyPanel() {
@@ -1216,6 +1286,22 @@ bindPropChange('prop-py', () => {
   d.pivotY = v === '' ? null : parseFloat(v);
   refreshPivot(d);
 });
+bindPropChange('prop-parent', () => {
+  const d = getSelectedDesc(); if (!d) return;
+  const v = document.getElementById('prop-parent').value;
+  d.parentId = v || null;
+  refreshConnections();
+});
+
+// Helper: is 'ancestor' a descendant of 'desc'?
+function isDescendantOf(desc, ancestor) {
+  let cur = ancestor;
+  while (cur) {
+    if (cur.parentId === desc.id) return true;
+    cur = cur.parentId ? state.objects.find(o => o.id === cur.parentId) : null;
+  }
+  return false;
+}
 
 document.getElementById('btn-delete-obj').addEventListener('click', () => {
   const d = getSelectedDesc(); if (!d) return;
@@ -1368,87 +1454,95 @@ function evalFn(fnStr, t) {
 // ═══════════════════════════════════════════════════════
 //  SIMULATION ENGINE
 // ═══════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════
+//  KINEMATIC CHAIN HELPERS
+// ═══════════════════════════════════════════════════════
+
+// Get the delta contributed by desc's own f(t) at time t
+function getOwnDelta(desc, t) {
+  const val   = evalFn(desc.fn, t);
+  const pivot = getPivotAbs(desc);
+  switch (desc.axisType) {
+    case 'linear':
+    case 'linear-x': return { dx: val, dy: 0,   angle: 0, pivotX: pivot.x, pivotY: pivot.y };
+    case 'linear-y': return { dx: 0,   dy: val,  angle: 0, pivotX: pivot.x, pivotY: pivot.y };
+    case 'rotation': return { dx: 0,   dy: 0,   angle: val, pivotX: pivot.x, pivotY: pivot.y };
+    default:         return { dx: 0,   dy: 0,   angle: 0, pivotX: pivot.x, pivotY: pivot.y };
+  }
+}
+
+// Apply a single delta to a 2-D point
+function applyDeltaToPoint(x, y, d) {
+  let rx = x, ry = y;
+  if (d.angle !== 0) {
+    const c = Math.cos(d.angle), s = Math.sin(d.angle);
+    const ex = rx - d.pivotX, ey = ry - d.pivotY;
+    rx = d.pivotX + ex * c - ey * s;
+    ry = d.pivotY + ex * s + ey * c;
+  }
+  return { x: rx + d.dx, y: ry + d.dy };
+}
+
+// Transform a point through desc's full kinematic chain (own first, then parents)
+function transformPointThrough(x, y, desc, t) {
+  let p = { x, y };
+  let cur = desc;
+  while (cur) {
+    p = applyDeltaToPoint(p.x, p.y, getOwnDelta(cur, t));
+    cur = cur.parentId ? state.objects.find(o => o.id === cur.parentId) : null;
+  }
+  return p;
+}
+
+// Total rotation angle accumulated through the full kinematic chain
+function getTotalRotation(desc, t) {
+  let angle = 0, cur = desc;
+  while (cur) {
+    if (cur.axisType === 'rotation') angle += evalFn(cur.fn, t);
+    cur = cur.parentId ? state.objects.find(o => o.id === cur.parentId) : null;
+  }
+  return angle;
+}
+
 function resetShapePosition(desc) {
   if (desc.type === 'rect') {
-    desc.konvaShape.x(desc.origX);
-    desc.konvaShape.y(desc.origY);
-    desc.konvaShape.rotation(0);
-    desc.konvaShape.offsetX(0); desc.konvaShape.offsetY(0);
+    desc.konvaShape.x(desc.origX); desc.konvaShape.y(desc.origY);
+    desc.konvaShape.rotation(0); desc.konvaShape.offsetX(0); desc.konvaShape.offsetY(0);
   } else if (desc.type === 'circle') {
-    desc.konvaShape.x(desc.origX);
-    desc.konvaShape.y(desc.origY);
-    desc.konvaShape.rotation(0);
+    desc.konvaShape.x(desc.origX); desc.konvaShape.y(desc.origY); desc.konvaShape.rotation(0);
   } else {
     desc.konvaShape.points([...desc.origPoints]);
-    desc.konvaShape.x(0); desc.konvaShape.y(0);
-    desc.konvaShape.rotation(0);
+    desc.konvaShape.x(0); desc.konvaShape.y(0); desc.konvaShape.rotation(0);
   }
 }
 
 function applyTransform(desc, t) {
-  const val = evalFn(desc.fn, t);
-  const pivot = getPivotAbs(desc);
+  if (desc.type === 'rect') {
+    // Work from the center of the rect, use total rotation via Konva offset mechanism
+    const cx = desc.origX + desc.width / 2;
+    const cy = desc.origY + desc.height / 2;
+    const nc = transformPointThrough(cx, cy, desc, t);
+    const totalAngle = getTotalRotation(desc, t);
+    desc.konvaShape.x(nc.x);
+    desc.konvaShape.y(nc.y);
+    desc.konvaShape.offsetX(desc.width / 2);
+    desc.konvaShape.offsetY(desc.height / 2);
+    desc.konvaShape.rotation(totalAngle * 180 / Math.PI);
 
-  if (desc.axisType === 'linear') {
-    if (desc.type === 'rect') {
-      desc.konvaShape.x(desc.origX + val); desc.konvaShape.y(desc.origY);
-    } else if (desc.type === 'circle') {
-      desc.konvaShape.x(desc.origX + val); desc.konvaShape.y(desc.origY);
-    } else {
-      const pts = [];
-      for (let i = 0; i < desc.origPoints.length; i += 2)
-        pts.push(desc.origPoints[i] + val, desc.origPoints[i + 1]);
-      desc.konvaShape.points(pts);
+  } else if (desc.type === 'circle') {
+    const nc = transformPointThrough(desc.origX, desc.origY, desc, t);
+    desc.konvaShape.x(nc.x);
+    desc.konvaShape.y(nc.y);
+
+  } else { // poly
+    const pts = [];
+    for (let i = 0; i < desc.origPoints.length; i += 2) {
+      const np = transformPointThrough(desc.origPoints[i], desc.origPoints[i + 1], desc, t);
+      pts.push(np.x, np.y);
     }
-
-  } else if (desc.axisType === 'linear-x') {
-    if (desc.type === 'rect') {
-      desc.konvaShape.x(desc.origX + val); desc.konvaShape.y(desc.origY);
-    } else if (desc.type === 'circle') {
-      desc.konvaShape.x(desc.origX + val); desc.konvaShape.y(desc.origY);
-    } else {
-      const pts = [];
-      for (let i = 0; i < desc.origPoints.length; i += 2)
-        pts.push(desc.origPoints[i] + val, desc.origPoints[i + 1]);
-      desc.konvaShape.points(pts);
-    }
-
-  } else if (desc.axisType === 'linear-y') {
-    if (desc.type === 'rect') {
-      desc.konvaShape.x(desc.origX); desc.konvaShape.y(desc.origY + val);
-    } else if (desc.type === 'circle') {
-      desc.konvaShape.x(desc.origX); desc.konvaShape.y(desc.origY + val);
-    } else {
-      const pts = [];
-      for (let i = 0; i < desc.origPoints.length; i += 2)
-        pts.push(desc.origPoints[i], desc.origPoints[i + 1] + val);
-      desc.konvaShape.points(pts);
-    }
-
-  } else if (desc.axisType === 'rotation') {
-    const angle = val;
-    const cos = Math.cos(angle), sin = Math.sin(angle);
-    const px = pivot.x, py = pivot.y;
-
-    if (desc.type === 'rect') {
-      desc.konvaShape.x(desc.origX); desc.konvaShape.y(desc.origY);
-      desc.konvaShape.offsetX(px - desc.origX);
-      desc.konvaShape.offsetY(py - desc.origY);
-      desc.konvaShape.rotation(angle * 180 / Math.PI);
-    } else if (desc.type === 'circle') {
-      // Orbit the circle center around pivot
-      const dx = desc.origX - px, dy = desc.origY - py;
-      desc.konvaShape.x(px + dx * cos - dy * sin);
-      desc.konvaShape.y(py + dx * sin + dy * cos);
-    } else {
-      const pts = [];
-      for (let i = 0; i < desc.origPoints.length; i += 2) {
-        const dx = desc.origPoints[i] - px;
-        const dy = desc.origPoints[i + 1] - py;
-        pts.push(px + dx * cos - dy * sin, py + dx * sin + dy * cos);
-      }
-      desc.konvaShape.points(pts);
-    }
+    desc.konvaShape.points(pts);
+    desc.konvaShape.x(0); desc.konvaShape.y(0);
+    desc.konvaShape.rotation(0);
   }
 }
 
@@ -1616,7 +1710,7 @@ const SAVE_VERSION = 1;
 
 // Fields to persist (exclude Konva refs)
 const PERSIST_FIELDS = [
-  'id','name','type','axisType','fn',
+  'id','name','type','parentId','axisType','fn',
   'fill','stroke','strokeWidth',
   'pivotX','pivotY',
   'x','y','width','height',

@@ -1,0 +1,36 @@
+## [Visual Studio]
+.vs/
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+## [Build Results]
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+build/
+
+## [NuGet]
+packages/
+*.nupkg
+*.pkg.res
+project.lock.json
+
+## [Antigravity/Debug Files]
+trace.txt
+.gemini/
+.agents/
+
+## [OS/Common]
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+## [WebView2]
+*.WebView2/
+EBWebView/

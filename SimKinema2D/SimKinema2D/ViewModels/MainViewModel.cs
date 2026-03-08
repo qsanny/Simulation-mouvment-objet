@@ -1,0 +1,238 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using OxyPlot;
+using OxyPlot.Annotations;
+using OxyPlot.Axes;
+using SimKinema2D.Models;
+using SimKinema2D.Services;
+using System;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Threading;
+
+namespace SimKinema2D.ViewModels;
+
+public partial class MainViewModel : ObservableObject
+{
+    private readonly IConfigService _configService;
+    private readonly IKinematicTransformer _transformer;
+    private readonly DispatcherTimer _simTimer;
+    private readonly Stopwatch _stopwatch = new();
+    
+    private double _lastTime;
+
+    public CanvasViewModel CanvasVm { get; } = new();
+
+    [ObservableProperty] private bool _isEditMode = true;
+    [ObservableProperty] private string _selectedTool = "select"; // 'select', 'rect', 'circle', 'poly'
+    [ObservableProperty] private SimObjectViewModel? _selectedObject;
+    
+    [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private double _timeT;
+    partial void OnTimeTChanged(double value)
+    {
+        if (!IsEditMode) UpdateAnnotations(value);
+    }
+
+    [ObservableProperty] private double _speed = 1.0;
+
+    public ObservableCollection<double> AvailableSpeeds { get; } = new() { 0.5, 1.0, 2.0, 5.0 };
+
+    public MainViewModel(IConfigService configService, IKinematicTransformer transformer)
+    {
+        _configService = configService;
+        _transformer = transformer;
+
+        _simTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) }; // ~60fps
+        _simTimer.Tick += OnSimTick;
+
+        SetupOxyPlot();
+        
+        // Demo rect
+        AddDemoObject();
+    }
+
+    private void SetupOxyPlot()
+    {
+        var pm = CanvasVm.SimPlotModel;
+        pm.Axes.Add(new LinearAxis { Position = AxisPosition.Bottom, MajorGridlineStyle = LineStyle.Solid, MinorGridlineStyle = LineStyle.Dot });
+        pm.Axes.Add(new LinearAxis { Position = AxisPosition.Left, MajorGridlineStyle = LineStyle.Solid, MinorGridlineStyle = LineStyle.Dot });
+    }
+
+    private void AddDemoObject()
+    {
+        var demo = new SimObject
+        {
+            Id = "obj_1", Name = "Rail principal", Type = ObjectType.Rectangle,
+            OrigX = 325, OrigY = 280, Width = 150, Height = 40,
+            AxisType = AxisType.LinearX, Function = "50 * sin(t)"
+        };
+        CanvasVm.Objects.Add(new SimObjectViewModel(demo));
+    }
+
+    [RelayCommand]
+    private void ToggleMode()
+    {
+        IsEditMode = !IsEditMode;
+        if (IsEditMode)
+        {
+            StopSimulation();
+            CanvasVm.SimPlotModel.Annotations.Clear();
+            CanvasVm.SimPlotModel.InvalidatePlot(true);
+            TimeT = 0;
+        }
+        else
+        {
+            SelectedObject = null;
+            BuildOxyPlotAnnotations();
+        }
+    }
+
+    [RelayCommand]
+    private void ClearAll()
+    {
+        StopSimulation();
+        CanvasVm.Objects.Clear();
+        SelectedObject = null;
+        TimeT = 0;
+    }
+
+    [RelayCommand]
+    private void OpenWebSimulation()
+    {
+        var win = new WebSimulationWindow();
+        win.Show();
+    }
+
+    [RelayCommand]
+    private void SetTool(string toolName)
+    {
+        SelectedTool = toolName;
+    }
+
+    [RelayCommand]
+    private void TogglePlay()
+    {
+        if (IsPlaying) PauseSimulation();
+        else StartSimulation();
+    }
+
+    [RelayCommand]
+    private void StopCommand()
+    {
+        StopSimulation();
+        TimeT = 0;
+        if (!IsEditMode) UpdateAnnotations(0);
+    }
+
+    private void StartSimulation()
+    {
+        if (IsEditMode) return;
+        IsPlaying = true;
+        _lastTime = _stopwatch.Elapsed.TotalSeconds;
+        _stopwatch.Start();
+        _simTimer.Start();
+    }
+
+    private void PauseSimulation()
+    {
+        IsPlaying = false;
+        _simTimer.Stop();
+        _stopwatch.Stop();
+    }
+
+    private void StopSimulation()
+    {
+        PauseSimulation();
+        _stopwatch.Reset();
+    }
+
+    private void OnSimTick(object? sender, EventArgs e)
+    {
+        double current = _stopwatch.Elapsed.TotalSeconds;
+        double dt = current - _lastTime;
+        _lastTime = current;
+
+        double nextTime = TimeT + (dt * Speed);
+        if (nextTime > 100) nextTime = 0; // loop slider max
+
+        TimeT = nextTime;
+    }
+
+    private void BuildOxyPlotAnnotations()
+    {
+        var pm = CanvasVm.SimPlotModel;
+        pm.Annotations.Clear();
+
+        foreach (var objVm in CanvasVm.Objects)
+        {
+            Annotation ann = null!;
+            if (objVm.Type == ObjectType.Rectangle)
+            {
+                ann = new RectangleAnnotation
+                {
+                    Tag = objVm.Id,
+                    Fill = OxyColor.Parse(objVm.FillHex),
+                    Stroke = OxyColor.Parse(objVm.StrokeHex),
+                    StrokeThickness = objVm.Model.StrokeWidth,
+                    MinimumX = objVm.OrigX, MaximumX = objVm.OrigX + objVm.Width,
+                    MinimumY = objVm.OrigY, MaximumY = objVm.OrigY + objVm.Height
+                };
+            }
+            else if (objVm.Type == ObjectType.Circle)
+            {
+                ann = new EllipseAnnotation
+                {
+                    Tag = objVm.Id,
+                    Fill = OxyColor.Parse(objVm.FillHex),
+                    Stroke = OxyColor.Parse(objVm.StrokeHex),
+                    StrokeThickness = objVm.Model.StrokeWidth,
+                    X = objVm.OrigX, Y = objVm.OrigY,
+                    Width = objVm.Radius * 2, Height = objVm.Radius * 2
+                };
+            }
+            // Polygon omitted for brevity, logic follows Ellipse.
+
+            if (ann != null) pm.Annotations.Add(ann);
+        }
+        UpdateAnnotations(0);
+    }
+
+    private void UpdateAnnotations(double t)
+    {
+        var allModels = CanvasVm.Objects.Select(o => o.Model).ToList();
+
+        foreach (var objVm in CanvasVm.Objects)
+        {
+            var ann = CanvasVm.SimPlotModel.Annotations.FirstOrDefault(a => a.Tag as string == objVm.Id);
+            if (ann == null) continue;
+
+            if (ann is RectangleAnnotation ra)
+            {
+                var cx = objVm.OrigX + objVm.Width / 2;
+                var cy = objVm.OrigY + objVm.Height / 2;
+                var nc = _transformer.TransformPointThrough(cx, cy, objVm.Model, t, allModels);
+                
+                ra.MinimumX = nc.X - objVm.Width / 2;
+                ra.MaximumX = nc.X + objVm.Width / 2;
+                ra.MinimumY = nc.Y - objVm.Height / 2;
+                ra.MaximumY = nc.Y + objVm.Height / 2;
+                
+                Console.WriteLine($"[UpdateAnnotations] t={t:F2}, ra.Key={objVm.Id}, X={nc.X}, Y={nc.Y}");
+                
+                // Oxyplot primitive annotations lack exact center rotation, 
+                // but position translation is fully supported.
+            }
+            else if (ann is EllipseAnnotation ea)
+            {
+                var nc = _transformer.TransformPointThrough(objVm.OrigX, objVm.OrigY, objVm.Model, t, allModels);
+                ea.X = nc.X;
+                ea.Y = nc.Y;
+                Console.WriteLine($"[UpdateAnnotations] t={t:F2}, ea.Key={objVm.Id}, X={nc.X}, Y={nc.Y}");
+            }
+        }
+        CanvasVm.SimPlotModel.InvalidatePlot(true);
+    }
+}
