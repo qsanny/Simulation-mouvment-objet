@@ -23,8 +23,16 @@ public class WebViewInteropService : IWebViewInteropService
     {
         try
         {
-            string message = e.TryGetWebMessageAsString();
-            MessageReceived?.Invoke(this, message);
+            string message = e.WebMessageAsJson;
+            
+            // Try to parse the message
+            var interopMsg = JsonSerializer.Deserialize<InteropMessage>(message);
+            if (interopMsg != null)
+            {
+                // In a more complex app, we would use specialized EventArgs. 
+                // Here we just pass the raw JSON to the ViewModel.
+                MessageReceived?.Invoke(this, message);
+            }
         }
         catch (Exception ex)
         {

@@ -1269,6 +1269,17 @@ bindPropChange('prop-radius', () => {
 bindPropChange('prop-fn', () => {
   const d = getSelectedDesc(); if (!d) return;
   d.fn = document.getElementById('prop-fn').value;
+
+  // Send back to C# (WPF -> SelectedObject.Function)
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.postMessage({
+      type: "WebUpdateFunction",
+      data: {
+        objectId: d.id,
+        newFunction: d.fn
+      }
+    });
+  }
 });
 bindPropChange('prop-axis', () => {
   const d = getSelectedDesc(); if (!d) return;

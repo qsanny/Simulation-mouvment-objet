@@ -21,14 +21,26 @@ public partial class MainWindow : Window
     private void Canvas_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (!Vm.IsEditMode) return;
-        if (Vm.SelectedTool == "select") return;
+        
+        if (Vm.SelectedTool == "select")
+        {
+            if (e.OriginalSource is FrameworkElement fe && fe.DataContext is SimObjectViewModel clickedObj)
+            {
+                Vm.SelectedObject = clickedObj;
+            }
+            else
+            {
+                Vm.SelectedObject = null;
+            }
+            return;
+        }
 
         var pos = e.GetPosition((IInputElement)sender);
         _drawStart = pos;
 
         var obj = new SimObject
         {
-            Id = $"obj_{DateTime.Now.Ticks}",
+            Id = $"obj_{Vm.CanvasVm.Objects.Count + 1}",
             Type = Vm.SelectedTool == "rect" ? ObjectType.Rectangle : ObjectType.Circle,
             OrigX = pos.X,
             OrigY = pos.Y,

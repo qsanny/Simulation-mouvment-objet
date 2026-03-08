@@ -61,6 +61,8 @@ public partial class MainViewModel : ObservableObject
         _configService = configService;
         _transformer = transformer;
         _interopService = interopService;
+        
+        _interopService.MessageReceived += InteropService_MessageReceived;
 
         _simTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) }; // ~60fps
         _simTimer.Tick += OnSimTick;
@@ -78,12 +80,39 @@ public partial class MainViewModel : ObservableObject
         pm.Axes.Add(new LinearAxis { Position = AxisPosition.Left, MajorGridlineStyle = LineStyle.Solid, MinorGridlineStyle = LineStyle.Dot });
     }
 
+    private bool _isUpdatingFromWeb = false;
+
+    private void InteropService_MessageReceived(object? sender, string messageJson)
+    {
+        try
+        {
+            var msg = System.Text.Json.JsonSerializer.Deserialize<InteropMessage>(messageJson);
+            if (msg?.Type == "WebUpdateFunction")
+            {
+                var data = System.Text.Json.JsonSerializer.Deserialize<UpdateFunctionData>(msg.Data);
+                if (data != null && SelectedObject != null && SelectedObject.Id == data.ObjectId)
+                {
+                    _isUpdatingFromWeb = true;
+                    SelectedObject.Function = data.NewFunction;
+                    _isUpdatingFromWeb = false;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[MainViewModel Interop Error] {ex.Message}");
+        }
+    }
+
     private void SelectedObject_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(SimObjectViewModel.Function) && SelectedObject != null)
         {
-            // Send update to Web Simulation
-            _interopService.SendUpdateFunction(SelectedObject.Id, SelectedObject.Function);
+            if (!_isUpdatingFromWeb)
+            {
+                // Send update to Web Simulation
+                _interopService.SendUpdateFunction(SelectedObject.Id, SelectedObject.Function);
+            }
         }
     }
 
